@@ -69,10 +69,12 @@ class ControlPanelTest extends TestCase
 		Setting::create(['key' => 'weather_data', 'value' => 'private-weather-state']);
 		$this->get('/settings')->assertOk()->assertSee('value="-225"', false)
 			->assertSee('UFH: allow heating at')->assertSee('No scheduler restart needed.')
+			->assertSee('UFH: extraBoost shortfall')
 			->assertSee('Radiator demand hysteresis (each side)')
 			->assertDontSee('secret-not-for-the-page')->assertDontSee('private-bearer-token')->assertDontSee('private-weather-state');
 		$this->assertSame(count(ControlSettings::definitions()), Setting::where('key', 'like', 'control.%')->count());
 		$this->assertSame(-225, ControlSettings::get('nibe.dmTarget'));
+		$this->assertSame(1.5, ControlSettings::get('nibe.ufhExtraBoostTempShortfall'));
 	}
 
 	public function test_import_command_preserves_saved_values_and_runtime_state(): void
@@ -186,6 +188,8 @@ class ControlPanelTest extends TestCase
             'excessive UFH preheat margin' => [['nibe__ufhBoostTempAdjust' => 3.1]],
 			'zero UFH boost shortfall' => [['nibe__ufhBoostTempShortfall' => 0]],
 			'excessive UFH boost shortfall' => [['nibe__ufhBoostTempShortfall' => 5.1]],
+			'zero UFH extraBoost shortfall' => [['nibe__ufhExtraBoostTempShortfall' => 0]],
+			'excessive UFH extraBoost shortfall' => [['nibe__ufhExtraBoostTempShortfall' => 5.1]],
 			'start offset below range' => [['octopus__offsetToOn' => -181]],
 			'end offset above range' => [['octopus__offsetToOff' => 181]],
 			'fractional start offset' => [['octopus__offsetToOn' => -15.5]],

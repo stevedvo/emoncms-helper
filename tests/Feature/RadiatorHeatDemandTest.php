@@ -468,7 +468,7 @@ class RadiatorHeatDemandTest extends TestCase
             'both zones satisfied'       => [24, 22, false, 'off'],
             'radiator calling'           => [18.5, 22, false, 'on'],
             'UFH calling'                => [24, 20, false, 'intermittent'],
-            'UFH needs more heat'        => [24, 19, false, 'on'],
+            'UFH needs more heat'        => [24, 19, false, 'boost'],
             'UFH preheat suppressed'     => [24, 20.8, true, 'off'],
             'UFH reading missing'        => [24, null, false, 'intermittent'],
         ];
@@ -757,16 +757,21 @@ class RadiatorHeatDemandTest extends TestCase
     public static function ufhBoostScenarios() : array
     {
         return [
-            'normal below boost shortfall' => [19.1, false, false, 'on'],
-            'normal exact shortfall is not more than X' => [19, false, false, 'on'],
-            'normal over boost shortfall' => [18.9, false, false, 'boost'],
-            'preheat below boost shortfall' => [20.1, true, false, 'on'],
-            'preheat exact shortfall is not more than X' => [20, true, false, 'on'],
-            'preheat over boost shortfall' => [19.9, true, false, 'boost'],
-            'peak suppresses the preheat boost threshold' => [19.9, true, true, 'intermittent'],
-            'peak exact normal shortfall' => [19, true, true, 'on'],
+            'normal below boost shortfall'                     => [19.1, false, false, 'on'],
+            'normal exact shortfall requests boost'            => [19, false, false, 'boost'],
+            'normal over boost shortfall'                      => [18.9, false, false, 'boost'],
+            'preheat below boost shortfall'                    => [20.1, true, false, 'on'],
+            'preheat exact shortfall requests boost'           => [20, true, false, 'boost'],
+            'preheat over boost shortfall'                     => [19.9, true, false, 'boost'],
+            'peak suppresses the preheat boost threshold'      => [19.9, true, true, 'intermittent'],
+            'peak exact normal shortfall'                      => [19, true, true, 'boost'],
             'peak retains boost for a large comfort shortfall' => [18.9, true, true, 'boost'],
-            'large UFH shortfall does not request extraBoost' => [16, false, false, 'boost'],
+            'normal exact extraBoost shortfall'                => [18.5, false, false, 'extraBoost'],
+            'normal over extraBoost shortfall'                 => [18.4, false, false, 'extraBoost'],
+            'preheat exact extraBoost shortfall'               => [19.5, true, false, 'extraBoost'],
+            'preheat over extraBoost shortfall'                => [19.4, true, false, 'extraBoost'],
+            'peak keeps extraBoost for severe shortfall'       => [18.4, true, true, 'extraBoost'],
+            'large UFH shortfall requests extraBoost'          => [16, false, false, 'extraBoost'],
         ];
     }
 
@@ -778,7 +783,7 @@ class RadiatorHeatDemandTest extends TestCase
         $shortfall = Setting::create(['key' => 'control.nibe.ufhBoostTempShortfall', 'value' => '0.5']);
         $this->assertSame('boost', ControlledNibeController::calculateHeatingMode(10, 10, 10));
         $message = ActivityLog::where('message', 'like', 'UFH_temperature shortfall%')->latest('id')->first()->message;
-        $this->assertStringContainsString('shortfall 0.7 > 0.5', $message);
+        $this->assertStringContainsString('shortfall 0.7 >= 0.5', $message);
         $this->assertStringContainsString('target 20, temperature 19.3, preheat +0', $message);
         $shortfall->update(['value' => '2']);
         $this->assertSame('on', ControlledNibeController::calculateHeatingMode(10, 10, 10));
@@ -791,9 +796,40 @@ class RadiatorHeatDemandTest extends TestCase
         Setting::create(['key' => 'control.nibe.ufhBoostTempAdjust', 'value' => '0.3']);
         Setting::create(['key' => 'control.nibe.ufhBoostTempShortfall', 'value' => '1.1']);
         ControlledNibeController::prepare(26, 19.4, true);
-        $this->assertSame('on', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+        $this->assertSame('boost', ControlledNibeController::calculateHeatingMode(10, 10, 10));
         ControlledNibeController::prepare(26, 19.3, true);
         $this->assertSame('boost', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+    }
+
+    public function test_ufh_extra_boost_setting_is_live_with_a_missing_radiator_reading() : void
+    {
+        config()->set('nibe.allowBoosts', false);
+        ControlledNibeController::prepare(null, 18.4);
+        $this->assertSame('extraBoost', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+        $this->assertNull(RadiatorHeatDemand::current());
+        $message = ActivityLog::where('message', 'like', 'UFH_temperature extraBoost shortfall%')->latest('id')->first()->message;
+        $this->assertStringContainsString('shortfall 1.6 >= 1.5', $message);
+        $this->assertStringContainsString('target 20, temperature 18.4, preheat +0', $message);
+
+        $threshold = Setting::create(['key' => 'control.nibe.ufhExtraBoostTempShortfall', 'value' => '1.7']);
+        $this->assertSame('boost', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+        $threshold->update(['value' => '1.6']);
+        $this->assertSame('extraBoost', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+        $this->assertSame(0, ActivityLog::where('message', 'like', 'Boost is active:%')->count());
+    }
+
+    public function test_fractional_ufh_extra_boost_boundary_and_later_caps() : void
+    {
+        Setting::create(['key' => 'control.nibe.ufhTempIntermittent', 'value' => '20.2']);
+        Setting::create(['key' => 'control.nibe.ufhBoostTempAdjust', 'value' => '0.3']);
+        ControlledNibeController::prepare(null, 19, true);
+        $this->assertSame('extraBoost', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+        ControlledNibeController::prepare(null, 18.9, true);
+        $this->assertSame('extraBoost', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+        ControlledNibeController::prepare(null, 18.9, true, false, true);
+        $this->assertSame('on', ControlledNibeController::calculateHeatingMode(30, 10, 10));
+        ControlledNibeController::prepare(null, 18.9, true);
+        $this->assertSame('cooling', ControlledNibeController::calculateHeatingMode(60, 25, 25));
     }
 
     public function test_ufh_boost_preserves_higher_demand_and_obeys_the_defrost_cap() : void
@@ -952,7 +988,7 @@ class RadiatorHeatDemandTest extends TestCase
         RadiatorHeatDemand::record(true, CarbonImmutable::now()->addHour());
         $setting = Setting::create(['key' => 'control.nibe.heatRadZone', 'value' => 'false']);
         ControlledNibeController::prepare(17, 18, true, true);
-        $this->assertSame('boost', ControlledNibeController::calculateHeatingMode(30, -5, -5));
+        $this->assertSame('extraBoost', ControlledNibeController::calculateHeatingMode(30, -5, -5));
         $this->assertFalse(RadiatorHeatDemand::current());
         $decision = json_decode(Setting::where('key', RadiatorHeatDemand::SETTING_KEY)->value('value'), true);
         $this->assertNull($decision['boostHoldUntil']);
@@ -991,13 +1027,14 @@ class RadiatorHeatDemandTest extends TestCase
         return [
             'warm UFH keeps baseline despite cold radiators'   => [17, 22, false, false, false, 'intermittent'],
             'UFH on threshold'                                 => [17, 19.5, false, false, false, 'on'],
-            'exact boost shortfall stays on'                   => [17, 19, false, false, false, 'on'],
+            'exact boost shortfall requests boost'             => [17, 19, false, false, false, 'boost'],
             'larger shortfall requests boost'                  => [17, 18.9, false, false, false, 'boost'],
             'cheap window preheats UFH'                        => [17, 20.5, true, false, false, 'on'],
             'peak suppresses preheat'                          => [17, 20.5, true, true, false, 'intermittent'],
             'defrost limit still applies'                      => [17, 18.9, false, false, true, 'on'],
             'missing radiator reading still permits UFH on'    => [null, 19.5, false, false, false, 'on'],
             'missing radiator reading still permits UFH boost' => [null, 18.9, false, false, false, 'boost'],
+            'manual UFH can request extraBoost'                => [null, 18.4, false, false, false, 'extraBoost'],
             'missing room readings keep baseline'              => [null, null, true, false, false, 'intermittent'],
         ];
     }
@@ -1055,17 +1092,19 @@ class RadiatorHeatDemandTest extends TestCase
     public static function ufhFallbackScenarios() : array
     {
         return [
-            'warm UFH leaves idle pump off'       => [21.2, false, false, 10, 'off'],
-            'allow-heating threshold'             => [20, false, false, 10, 'intermittent'],
-            'continuous threshold'                => [19.5, false, false, 10, 'on'],
-            'large shortfall requests boost'      => [18.9, false, false, 10, 'boost'],
-            'cheap-window preheat'                => [20.4, true, false, 10, 'on'],
-            'cheap-window shortfall boost'        => [19.9, true, false, 10, 'boost'],
-            'warm UFH cannot start a cheap boost' => [21.2, true, false, 10, 'off'],
-            'peak suppresses preheat'             => [20.8, true, true, 10, 'off'],
-            'ordinary cycle preservation remains' => [21.2, false, false, 30, 'intermittent'],
-            'warm UFH permits peak wind-down'     => [21.2, false, true, 30, 'off'],
-            'UFH comfort demand survives peak'    => [19.4, false, true, 30, 'on'],
+            'warm UFH leaves idle pump off'        => [21.2, false, false, 10, 'off'],
+            'allow-heating threshold'              => [20, false, false, 10, 'intermittent'],
+            'continuous threshold'                 => [19.5, false, false, 10, 'on'],
+            'large shortfall requests boost'       => [18.9, false, false, 10, 'boost'],
+            'severe shortfall requests extraBoost' => [18.4, false, false, 10, 'extraBoost'],
+            'cheap-window preheat'                 => [20.4, true, false, 10, 'on'],
+            'cheap-window shortfall boost'         => [19.9, true, false, 10, 'boost'],
+            'cheap-window extraBoost'              => [19.4, true, false, 10, 'extraBoost'],
+            'warm UFH cannot start a cheap boost'  => [21.2, true, false, 10, 'off'],
+            'peak suppresses preheat'              => [20.8, true, true, 10, 'off'],
+            'ordinary cycle preservation remains'  => [21.2, false, false, 30, 'intermittent'],
+            'warm UFH permits peak wind-down'      => [21.2, false, true, 30, 'off'],
+            'UFH comfort demand survives peak'     => [19.4, false, true, 30, 'on'],
         ];
     }
 

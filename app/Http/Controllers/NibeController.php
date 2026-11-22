@@ -1112,10 +1112,23 @@
 						$ufhTempOn = $ufhThresholds['on'];
 						$ufhTempIntermittent = $ufhThresholds['intermittent'];
 						$ufhBoostTempShortfall = ControlSettings::get('nibe.ufhBoostTempShortfall');
-						// Avoid floating-point noise turning an exact shortfall boundary into a boost request.
+						$ufhExtraBoostTempShortfall = ControlSettings::get('nibe.ufhExtraBoostTempShortfall');
+						// Compare rounded shortfalls so floating-point noise does not change equality decisions.
 						$ufhTemperatureShortfall = round($ufhTempIntermittent - $ufhTemperature, 6);
 
-						if ($ufhTemperatureShortfall > $ufhBoostTempShortfall)
+						if ($ufhTemperatureShortfall >= $ufhExtraBoostTempShortfall)
+						{
+							$htgMode = "extraBoost";
+
+							ActivityLog::create(
+							[
+								'controller' => __CLASS__,
+								'method'     => __FUNCTION__,
+								'level'      => "info",
+								'message'    => 'UFH_temperature extraBoost shortfall '.$ufhTemperatureShortfall.' >= '.$ufhExtraBoostTempShortfall.' (target '.$ufhTempIntermittent.', temperature '.$ufhTemperature.', preheat +'.$ufhPreheatAdjust.'): $htgMode = '.$htgMode,
+							]);
+						}
+						elseif ($ufhTemperatureShortfall >= $ufhBoostTempShortfall)
 						{
 							$htgMode = static::htgModeAtLeastBoost($htgMode);
 
@@ -1124,7 +1137,7 @@
 								'controller' => __CLASS__,
 								'method'     => __FUNCTION__,
 								'level'      => "info",
-								'message'    => 'UFH_temperature shortfall '.$ufhTemperatureShortfall.' > '.$ufhBoostTempShortfall.' (target '.$ufhTempIntermittent.', temperature '.$ufhTemperature.', preheat +'.$ufhPreheatAdjust.'): $htgMode = '.$htgMode,
+								'message'    => 'UFH_temperature shortfall '.$ufhTemperatureShortfall.' >= '.$ufhBoostTempShortfall.' (target '.$ufhTempIntermittent.', temperature '.$ufhTemperature.', preheat +'.$ufhPreheatAdjust.'): $htgMode = '.$htgMode,
 							]);
 						}
 						elseif ($ufhTemperature <= $ufhTempOn)
