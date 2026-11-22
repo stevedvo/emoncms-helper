@@ -464,6 +464,22 @@ h2
 	margin-bottom: 23px;
 }
 
+.hive-data-body
+{
+	padding: 0 25px 25px;
+}
+
+.hive-data-payload
+{
+	margin: 18px 0 0;
+	max-height: 65vh;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-size: 12px;
+	line-height: 1.6;
+}
+
 .panel
 {
 	background: var(--surface);

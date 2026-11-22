@@ -31,7 +31,7 @@ The definitions are in `app/Console/Kernel.php`. Timings below describe requeste
 | --- | --- | --- |
 | `nibe:priorityHeartbeat` | Every 10 seconds | Reposts the latest stored priority to local and remote Emoncms. |
 | `nibe:getData` | Every minute | Calls myUplink, stores/publishes readings; every fifth minute can write NIBE heating/cooling settings and hot-water schedule mode, and publishes forecasts. |
-| `ha:adjustHiveThermostat` | Every minute | Sends a target temperature to the Home Assistant webhook. |
+| `ha:adjustHiveThermostat` | Every minute | Checks the desired Hive target against recent feedback; sends the target through the HA webhook when unconfirmed. |
 | `emon:sync` | Every 30 minutes | Compares selected local/remote feeds and stores differences; backlog upload is a placeholder. |
 | `logs:cleanUp` | Daily at midnight | Deletes old activity/API logs by retention period. |
 | `admin:emails` | Daily at 06:00 | Sends a summary of the previous 24 hours' error logs. |

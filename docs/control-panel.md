@@ -25,6 +25,8 @@ php artisan migrate --path=database/migrations/2026_10_20_000000_create_saved_lo
 
 The Settings page also imports any missing operating parameters when first opened. This supports existing installations and newly added parameter definitions without replacing values already saved. Importing preserves the current effective operating values; it does not send any command to the heat pump, Hive or Home Assistant.
 
+**Settings → Hive feedback** opens `/settings/hive`, showing the receipt time, HA report status and full latest JSON posted by Home Assistant. Usable Hive data backs up radiator emonTH and confirms setpoints so repeated commands can be skipped. **Room sensor history** supplies the shared maximum age, default 180 minutes. The Overview zone panel shows the last selected radiator control source and reading. See [Hive feedback setup](home-assistant-hive-feedback.md) for the authenticated receiver, a hello test and HA sender examples.
+
 ## Where values live
 
 The dedicated [parameter catalogue](../config/control-parameters.php) defines the editable keys, labels, groups, defaults, data types and validation bounds. [ControlSettings](../app/Services/ControlSettings.php) reads them with:

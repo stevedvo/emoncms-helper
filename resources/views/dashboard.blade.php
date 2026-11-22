@@ -70,6 +70,9 @@
 				<div>
 					<strong>Radiator zone</strong>
 					<span>Main building</span>
+					@if(is_array($radiatorSource))
+						<span>Last control reading: {{ $display($radiatorSource['temperature'] ?? null) }}°C · {{ $radiatorSource['source'] ?? 'unavailable' }}</span>
+					@endif
 				</div>
 				<span class="zone-state">{{ $radiatorDemand }}</span>
 			</div>

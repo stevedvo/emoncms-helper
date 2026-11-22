@@ -179,7 +179,9 @@ Initial regular schedule generation still depends on a successful Octopus respon
 
 ## Home Assistant / Hive
 
-When **Heat Rad Zone** is off, the Hive task requests the configured off target (default 16°C) through Home Assistant on every run, once a minute. A successful Home Assistant response still leaves the request eligible to be repeated because delivery to Hive can fail further along the chain. This path works even if a priority reading is unavailable. The heating-mode calculation separately selects an intermittent UFH baseline, allows UFH temperature and preheat rules to raise the mode, and clears radiator boost holds.
+**Incoming feedback:** `POST /api/hive_data` accepts an authenticated JSON object/list for inspection and stores the latest original payload plus the app's UTC receipt time in `settings.hive_data`. A bearer secret from `HA_HIVE_DATA_TOKEN` protects the endpoint; payloads are limited to 16 KiB and rejected updates preserve the last snapshot. The signed-in `/settings/hive` page displays it. Validated feedback now supplies a radiator temperature fallback after emonTH, and suppresses repeated setpoint writes once a newer HA report confirms the requested target. The shared room sensor history setting (default 180 minutes) limits both report and receipt age. See [Hive feedback setup and HA YAML](home-assistant-hive-feedback.md).
+
+When **Heat Rad Zone** is off, the Hive task checks the configured off target (default 16°C) once a minute. It requests that target unless recent HA feedback confirms it. A successful Home Assistant HTTP response alone does not acknowledge the command; missing or unusable feedback retains repeated requests because delivery to Hive can fail further along the chain. This path works even if a priority reading is unavailable. The heating-mode calculation separately selects an intermittent UFH baseline, allows UFH temperature and preheat rules to raise the mode, and clears radiator boost holds.
 
 Each minute, `adjustHiveThermostat()` reads the latest inserted NIBE priority and requests:
 
@@ -199,7 +201,7 @@ UFH demand and cycle preservation do not create radiator temperature demand. Out
 
 The request is PUT `http://homeassistant.local:8123/api/webhook/hive_thermostat_adjust` with JSON `{"temperature": 30}` or the configured target. This appears intended to coordinate a zone's demand with the heat pump's actual activity; the Home Assistant automation and physical valve/wiring behaviour are outside this repository.
 
-There is no stored-priority age check, setpoint-change check, or read-back of Hive state. The adapter accepts an integer target and does not inspect the response body beyond HTTP success. Each request logs the priority, radiator decision, and chosen target. The Home Assistant adapter is resolved through Laravel's container so automated tests can substitute it without sending a webhook.
+There is no stored-priority age check. Pushed HA state provides setpoint confirmation: usable matching feedback skips a command, while stale/missing/mismatched data retains the existing minute retry. `settings.hiveTargetRequest` records the target, request time and preceding HA report before a write. Confirmation requires a newer report after that attempt, so replaying an old matching heartbeat cannot acknowledge an intervening command. The adapter still accepts an integer target and does not treat its HTTP response as Hive acknowledgement. Each check logs the decision and whether a command was needed. The Home Assistant adapter is resolved through Laravel's container so automated tests can substitute it without sending a webhook.
 
 ## Hot water
 

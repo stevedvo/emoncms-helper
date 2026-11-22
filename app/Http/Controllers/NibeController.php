@@ -14,6 +14,7 @@
 	use App\Models\NibeParameter;
 	use App\Models\Setting;
 	use App\Services\RadiatorHeatDemand;
+	use App\Services\RoomTemperature;
 	use App\Services\HeatingDemand;
 	use App\Services\HeatingBoostSchedule;
 	use App\Services\HotWaterControl;
@@ -93,8 +94,13 @@
 		{
 			if (is_null(static::$roomTemperature) || !array_key_exists($feedName, static::$roomTemperature))
 			{
-				$feedDataRaw = EmonController::getLatestEmonData($feedName, "local", ControlSettings::get('nibe.roomTemperatureLookbackMinutes'));
-				static::$roomTemperature[$feedName] = is_numeric($feedDataRaw) && is_finite((float)$feedDataRaw) ? (float)$feedDataRaw : null;
+				$reading = RoomTemperature::read($feedName);
+				static::$roomTemperature[$feedName] = $reading['temperature'] ?? null;
+
+				if ($updateSettings && $feedName === 'Rad_temperature')
+				{
+					RoomTemperature::recordRadiatorSource($reading);
+				}
 			}
 
 			if ($updateSettings && !is_null(static::$roomTemperature[$feedName]))
@@ -1543,9 +1549,7 @@
 
 		protected static function hotWaterRoomTemperature(string $feed) : ?float
 		{
-			$value = EmonController::getLatestEmonData($feed, 'local', ControlSettings::get('nibe.roomTemperatureLookbackMinutes'));
-
-			return is_numeric($value) && is_finite((float)$value) ? (float)$value : null;
+			return RoomTemperature::read($feed)['temperature'] ?? null;
 		}
 
 		public static function calculateTargetDm(int $priority, string $htgMode, float $outdoorTemp) : int

@@ -77,7 +77,7 @@ UFH keeps its normal comfort thresholds during peak periods. During boost window
 | `app/Services/ActivityLogSummariser.php`, `app/Mail/`, `resources/views/emails/` | Administrator reports and notification formatting. |
 | `app/Services/ControlSettings.php`, `config/control-parameters.php` | Editable operating-parameter catalogue, typed live reads, import and audited saves. |
 | `routes/web.php`, `resources/views/`, `public/css/control-panel.css`, `public/js/` | Authenticated dashboard, settings and log pages, saved searches, login, responsive styling and Emon refresh. |
-| `routes/api.php` | Existing weather-ingestion endpoint and Sanctum user endpoint. |
+| `routes/api.php` | Weather ingestion, authenticated Hive feedback collection, and the Sanctum user endpoint. |
 
 ## Getting started
 
@@ -91,6 +91,8 @@ php artisan app:create-user
 ```
 
 The import preserves existing saved parameters. The account command prompts privately for a password; no default login or public registration is provided. See [the control-panel guide](docs/control-panel.md) for details.
+
+Home Assistant can [post Hive feedback](docs/home-assistant-hive-feedback.md) for temperature fallback and setpoint confirmation. The shared room sensor history setting (default 180 minutes) applies to radiator emonTH, Hive and UFH readings, in that order. Recent feedback matching the requested setpoint suppresses repeated commands, with post-command report checks and retries when feedback is unusable. **Settings → Hive feedback** displays the snapshot; sender examples use `climate.petit_pois`.
 
 The existing tests can be run with:
 

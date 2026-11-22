@@ -1,6 +1,6 @@
 <?php
-
 	use App\Http\Controllers\WeatherController;
+	use App\Http\Controllers\HiveDataController;
 	use Illuminate\Http\Request;
 	use Illuminate\Support\Facades\Route;
 
@@ -21,3 +21,4 @@
 	});
 
 	Route::post("/weather_data", [WeatherController::class, "receiveWeatherData"]);
+	Route::post('/hive_data', [HiveDataController::class, 'receive'])->name('hive-data.receive');

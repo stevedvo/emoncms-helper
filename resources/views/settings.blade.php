@@ -32,6 +32,7 @@
 				<a href="#{{ Str::slug($group) }}">{{ $group }}<span>{{ count($definitions) }}</span></a>
 			@endforeach
 			<a href="#tariff-periods">Tariff periods<span>Cosy &amp; offers</span></a>
+			<a href="{{ route('settings.hive') }}">Hive feedback<span>Latest payload</span></a>
 			<p>Credentials and connection details stay in your environment configuration.</p>
 		</nav>
 		<form class="settings-form" method="post" action="{{ route('settings.update') }}" id="settings-form">
