@@ -93,9 +93,9 @@ The following table retains the legacy environment-variable mapping and checked-
 | `NIBE_OFFSET_MAXIMUM_INTERMITTENT` | `offsetMaxInt` | 0 | Special upper-limit baseline for intermittent mode. |
 | `NIBE_CHEAP_MODE` | `cheapMode` | false | Apply restrictive offset/minimum-flow behaviour across modes; does not look up a price. |
 | `NIBE_CHEAP_MODE_OFFSET_MAXIMUM` | `cheapModeOffsetMax` | -4 | Cheap-mode upper-limit baseline. |
-| `NIBE_BOOSTS_ALLOWED` | `allowBoosts` | false | Enable fallback mode promotion during a boost window only when room compensation is inactive (disabled or without usable Rad data). Active room control uses adjusted targets; this flag does not disable those adjustments. |
+| `NIBE_BOOSTS_ALLOWED` | `allowBoosts` | false | Enable fallback mode promotion during a boost window only when room compensation is inactive (disabled or neither zone has usable data). Active room control uses adjusted targets; this flag does not disable those adjustments. |
 | `NIBE_BOOSTS_MAX_COST` | `boostMaxCost` | 10 | Defined but unused in active decisions. |
-| `NIBE_LOAD_COMPENSATION_ON` | `loadCompensationOn` | true | Enable room-band/UFH logic when Rad data allows it; also UFH forecast publication. |
+| `NIBE_LOAD_COMPENSATION_ON` | `loadCompensationOn` | true | Enable room-temperature control with a recent reading from either zone: radiator bands first, UFH thresholds as fallback; also UFH forecast publication. |
 | `NIBE_LOAD_COMP_TEMP_OFF` | `loadCompTempOff` | 21.5 | Base upper room threshold. |
 | `NIBE_LOAD_COMP_TEMP_INTERMITTENT` | `loadCompTempIntermittent` | 21 | Base threshold above which intermittent is sufficient. |
 | `NIBE_LOAD_COMP_TEMP_ON` | `loadCompTempOn` | 20 | Base threshold above which on is sufficient. |
@@ -187,7 +187,7 @@ Common symptoms:
 | Hive turns on despite a warm Rad zone | Check fallback warnings, demand age and field types, `NIBE_DM_OVERRIDE`, `NIBE_LOAD_COMPENSATION_ON`, and whether adjusted thresholds currently request radiator heating. |
 | Boost missing | Forecast retrieval, schedule dates/types and strict start/end boundaries. Active room compensation uses adjusted room targets without a second scheduled promotion. Otherwise, check the fallback promotion flag. A warm high-six forecast no longer vetoes Cosy windows when forecasts are enabled. |
 | Boost occurs with boosts disallowed | Room-band +1°C adjustment still uses `boostActive`; room demand alone can also select boost modes. |
-| No load compensation | Local feed mappings, usable Rad data within the 180-minute query, saved fallback, and exact `true` string. |
+| No load compensation | Local feed mappings, usable Rad or UFH data within the configured history window (default 180 minutes), and the room-control switch. Saved temperatures do not enable compensation. |
 | Excessively low demand during boost | Defrost cap, dynamic offset limits, cheap mode, and current minimum-flow setting. |
 | Weather looks current but decisions are odd | Forecast row order, source dates/horizon, humidity/temperature fields, and positive weighting range. No age validation is built in. |
 | Remote historical gaps persist | Backlog posting is unimplemented; `emon:sync` only records differences. |

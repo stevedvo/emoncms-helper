@@ -91,48 +91,15 @@
 
 		protected static function getRoomTemperature(string $feedName, bool $updateSettings = true) : ?float
 		{
-			if (is_null(static::$roomTemperature) || !isset(static::$roomTemperature[$feedName]))
+			if (is_null(static::$roomTemperature) || !array_key_exists($feedName, static::$roomTemperature))
 			{
 				$feedDataRaw = EmonController::getLatestEmonData($feedName, "local", ControlSettings::get('nibe.roomTemperatureLookbackMinutes'));
-				static::$roomTemperature[$feedName] = (is_null($feedDataRaw) || $feedDataRaw === "") ? null : (float)$feedDataRaw;
+				static::$roomTemperature[$feedName] = is_numeric($feedDataRaw) && is_finite((float)$feedDataRaw) ? (float)$feedDataRaw : null;
 			}
 
-			if ($updateSettings)
+			if ($updateSettings && !is_null(static::$roomTemperature[$feedName]))
 			{
-				if (!is_null(static::$roomTemperature[$feedName]))
-				{
-					Setting::updateOrCreate(["key" => "RoomTemperature[".$feedName."]"], ["value" => static::$roomTemperature[$feedName]]);
-
-					$allowLoadCompensationSetting = Setting::updateOrCreate(['key' => 'allowLoadCompensation'], ['value' => 'true']);
-
-					if ($allowLoadCompensationSetting->wasChanged('value'))
-					{
-						ActivityLog::create(
-						[
-							'controller' => __CLASS__,
-							'method'     => __FUNCTION__,
-							'level'      => "info",
-							'message'    => "allowLoadCompensation Setting changed to 'true'",
-						]);
-					}
-				}
-				else
-				{
-					static::$roomTemperature[$feedName] = Setting::firstWhere("key", "RoomTemperature[".$feedName."]")?->value;
-
-					$allowLoadCompensationSetting = Setting::updateOrCreate(['key' => 'allowLoadCompensation'], ['value' => 'false']);
-
-					if ($allowLoadCompensationSetting->wasChanged('value'))
-					{
-						ActivityLog::create(
-						[
-							'controller' => __CLASS__,
-							'method'     => __FUNCTION__,
-							'level'      => "info",
-							'message'    => "allowLoadCompensation Setting changed to 'false'",
-						]);
-					}
-				}
+				Setting::updateOrCreate(["key" => "RoomTemperature[".$feedName."]"], ["value" => static::$roomTemperature[$feedName]]);
 			}
 
 			return static::$roomTemperature[$feedName];
@@ -937,14 +904,27 @@
 			$now = CarbonImmutable::now(TariffPeriods::ZONE);
 			$peakImport = static::isPeakImport($now);
 
-			// need to hit this method first to set the Setting to true/false
-			static::getRoomTemperature("Rad_temperature");
-			$allowLoadCompensation = Setting::firstWhere("key", "allowLoadCompensation")?->value === "true";
+			$radTemperature = static::getRoomTemperature("Rad_temperature");
+			$ufhTemperature = static::getRoomTemperature("UFH_temperature");
+			$allowLoadCompensation = $radTemperature !== null || $ufhTemperature !== null;
+			$allowLoadCompensationSetting = Setting::updateOrCreate(['key' => 'allowLoadCompensation'], ['value' => $allowLoadCompensation ? 'true' : 'false']);
+
+			if ($allowLoadCompensationSetting->wasChanged('value'))
+			{
+				ActivityLog::create(
+				[
+					'controller' => __CLASS__,
+					'method'     => __FUNCTION__,
+					'level'      => "info",
+					'message'    => "allowLoadCompensation Setting changed to '".($allowLoadCompensation ? 'true' : 'false')."'",
+				]);
+			}
+
 			$loadCompensationActive = static::$loadCompensationOn !== false && $allowLoadCompensation;
 
 			if ($loadCompensationActive)
 			{
-				if (!is_null(static::getRoomTemperature("Rad_temperature")))
+				if (!is_null($radTemperature))
 				{
 					$roomAdjustments = HeatingDemand::radiatorAdjustments($nextDayLowTemperatureAverage, $boostActive, $peakImport);
 					$defrostRoomTempAdjust = $roomAdjustments['cold'];
@@ -957,7 +937,7 @@
 
 					// Use hysteresis while space heating; otherwise allow a new request at the adjusted threshold.
 					$radiatorThreshold = static::$loadCompTempOff + $sumAdjustments;
-					$radiatorHeatRequired = RadiatorHeatDemand::calculate(static::getRoomTemperature("Rad_temperature"), $radiatorThreshold, $priority);
+					$radiatorHeatRequired = RadiatorHeatDemand::calculate($radTemperature, $radiatorThreshold, $priority);
 
 					if (!$radiatorHeatRequired)
 					{
@@ -968,10 +948,10 @@
 							'controller' => __CLASS__,
 							'method'     => __FUNCTION__,
 							'level'      => "info",
-							'message'    => 'Rad zone '.static::getRoomTemperature("Rad_temperature").'; no radiator demand after hysteresis around '.static::$loadCompTempOff.'+'.$adjustmentsString.': $htgMode = '.$htgMode,
+							'message'    => 'Rad zone '.$radTemperature.'; no radiator demand after hysteresis around '.static::$loadCompTempOff.'+'.$adjustmentsString.': $htgMode = '.$htgMode,
 						]);
 					}
-					elseif (static::getRoomTemperature("Rad_temperature") > static::$loadCompTempIntermittent + $sumAdjustments)
+					elseif ($radTemperature > static::$loadCompTempIntermittent + $sumAdjustments)
 					{
 						$htgMode = static::htgModeAtLeastIntermittent($htgMode);
 
@@ -980,10 +960,10 @@
 							'controller' => __CLASS__,
 							'method'     => __FUNCTION__,
 							'level'      => "info",
-							'message'    => 'Rad zone '.static::getRoomTemperature("Rad_temperature").' > '.static::$loadCompTempIntermittent.'+'.$adjustmentsString.': $htgMode = '.$htgMode,
+							'message'    => 'Rad zone '.$radTemperature.' > '.static::$loadCompTempIntermittent.'+'.$adjustmentsString.': $htgMode = '.$htgMode,
 						]);
 					}
-					elseif (static::getRoomTemperature("Rad_temperature") > static::$loadCompTempOn + $sumAdjustments)
+					elseif ($radTemperature > static::$loadCompTempOn + $sumAdjustments)
 					{
 						$htgMode = static::htgModeAtLeastOn($htgMode);
 
@@ -992,10 +972,10 @@
 							'controller' => __CLASS__,
 							'method'     => __FUNCTION__,
 							'level'      => "info",
-							'message'    => 'Rad zone '.static::getRoomTemperature("Rad_temperature").' > '.static::$loadCompTempOn.'+'.$adjustmentsString.': $htgMode = '.$htgMode,
+							'message'    => 'Rad zone '.$radTemperature.' > '.static::$loadCompTempOn.'+'.$adjustmentsString.': $htgMode = '.$htgMode,
 						]);
 					}
-					elseif (static::getRoomTemperature("Rad_temperature") > static::$loadCompTempLevel1 + $sumAdjustments)
+					elseif ($radTemperature > static::$loadCompTempLevel1 + $sumAdjustments)
 					{
 						$htgMode = static::htgModeAtLeastBoost($htgMode);
 
@@ -1004,7 +984,7 @@
 							'controller' => __CLASS__,
 							'method'     => __FUNCTION__,
 							'level'      => "info",
-							'message'    => 'Rad zone '.static::getRoomTemperature("Rad_temperature").' > '.static::$loadCompTempLevel1.'+'.$adjustmentsString.': $htgMode = '.$htgMode,
+							'message'    => 'Rad zone '.$radTemperature.' > '.static::$loadCompTempLevel1.'+'.$adjustmentsString.': $htgMode = '.$htgMode,
 						]);
 					}
 					else
@@ -1016,9 +996,22 @@
 							'controller' => __CLASS__,
 							'method'     => __FUNCTION__,
 							'level'      => "info",
-							'message'    => 'Rad zone '.static::getRoomTemperature("Rad_temperature").' is <= '.static::$loadCompTempLevel1.'+'.$adjustmentsString.': $htgMode = '.$htgMode,
+							'message'    => 'Rad zone '.$radTemperature.' is <= '.static::$loadCompTempLevel1.'+'.$adjustmentsString.': $htgMode = '.$htgMode,
 						]);
 					}
+				}
+				else
+				{
+					// UFH is the primary room input, so its thresholds must also be able to leave heating off.
+					$htgMode = "off";
+
+					ActivityLog::create(
+					[
+						'controller' => __CLASS__,
+						'method'     => __FUNCTION__,
+						'level'      => "info",
+						'message'    => 'Radiator temperature unavailable; using UFH_temperature '.$ufhTemperature.' for load compensation.',
+					]);
 				}
 			}
 
@@ -1112,8 +1105,6 @@
 				// Manual UFH-only operation must not depend on a usable radiator reading.
 				if ($loadCompensationActive || !$heatRadZone)
 				{
-					$ufhTemperature = static::getRoomTemperature("UFH_temperature", false);
-
 					if (!is_null($ufhTemperature))
 					{
 						$ufhThresholds = HeatingDemand::ufhThresholds($boostActive, $peakImport);
@@ -1177,9 +1168,9 @@
 			}
 
 			// The peak start offset supplies the wind-down lead; do not add a second early window.
-			$windDown = $peakImport && $radiatorHeatRequired === false && $ufhSatisfied;
+			$windDown = $peakImport && $ufhSatisfied && ($radiatorHeatRequired === false || ($loadCompensationActive && $radTemperature === null));
 
-			// Preserve a running cycle unless both zones are satisfied during peak controls.
+			// Preserve a running cycle unless the available room inputs permit peak wind-down.
 			if ($htgMode === "off" && $priority === 30)
 			{
 				if (!$windDown)
@@ -1192,7 +1183,7 @@
 					'controller' => __CLASS__,
 					'method'     => __FUNCTION__,
 					'level'      => "info",
-					'message'    => $windDown ? 'Both zones are satisfied during peak controls. Allowing the heating cycle to wind down in off mode.' : '$htgMode was "off" but currently heating so changed to "intermittent"',
+					'message'    => $windDown ? 'Available room temperatures are satisfied during peak controls. Allowing the heating cycle to wind down in off mode.' : '$htgMode was "off" but currently heating so changed to "intermittent"',
 				]);
 			}
 
@@ -1269,7 +1260,7 @@
 				}
 			}
 
-			$cancelRadiatorBoostHold = !$heatRadZone || !$loadCompensationActive || RadiatorHeatDemand::peakBlocksHold(CarbonImmutable::now()) || $htgMode === 'cooling' || ControlSettings::get('nibe.dmOverride') === false;
+			$cancelRadiatorBoostHold = !$heatRadZone || !$loadCompensationActive || $radTemperature === null || RadiatorHeatDemand::peakBlocksHold(CarbonImmutable::now()) || $htgMode === 'cooling' || ControlSettings::get('nibe.dmOverride') === false;
 			$radiatorBoostHoldUntil = null;
 
 			if (!$cancelRadiatorBoostHold && $radiatorHeatRequired === true && $boostActive && $priority === 30)
@@ -1460,7 +1451,7 @@
 			$high = $useForecast ? WeatherController::getNextDayHighTemperatures() : null;
 			$rad = ControlSettings::get('nibe.loadCompensationOn') ? static::hotWaterRoomTemperature('Rad_temperature') : null;
 			$ufh = ControlSettings::get('nibe.loadCompensationOn') ? static::hotWaterRoomTemperature('UFH_temperature') : null;
-			$loadCompensation = ControlSettings::get('nibe.loadCompensationOn') && $rad !== null;
+			$loadCompensation = ControlSettings::get('nibe.loadCompensationOn') && ($rad !== null || $ufh !== null);
 			$previous = RadiatorHeatDemand::previous();
 			$schedules = json_decode(Setting::firstWhere('key', 'agile_schedule')?->value ?? 'null', true);
 

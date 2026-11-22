@@ -13,7 +13,13 @@ use App\Services\HeatingBoostSchedule;
 use App\Services\TariffPeriods;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use GuzzleHttp\Client;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -650,7 +656,7 @@ class RadiatorHeatDemandTest extends TestCase
             $this->setForecast($forecast);
         }
 
-        ControlledNibeController::prepare($rad, 19.8, $boost);
+        ControlledNibeController::prepare($rad, $rad === null ? null : 19.8, $boost);
         $this->assertSame($mode, ControlledNibeController::calculateHeatingMode(10, 10, 10));
         $decision = json_decode(Setting::firstWhere('key', RadiatorHeatDemand::SETTING_KEY)->value, true);
         $this->assertNull($decision['required']);
@@ -661,15 +667,15 @@ class RadiatorHeatDemandTest extends TestCase
     public static function fallbackBoostScenarios() : array
     {
         return [
-            'disabled compensation promotes when allowed' => [false, 20.5, true, true, null, 'boost', true],
-            'missing radiator data promotes when allowed' => [true, null, true, true, null, 'boost', true],
-            'both disabled and missing can promote' => [false, null, true, true, null, 'boost', true],
-            'disabled compensation still needs permission' => [false, 20.5, false, true, null, 'intermittent', false],
-            'missing radiator data still needs permission' => [true, null, false, true, null, 'intermittent', false],
+            'disabled compensation promotes when allowed'        => [false, 20.5, true, true, null, 'boost', true],
+            'both room readings missing promotes when allowed'   => [true, null, true, true, null, 'boost', true],
+            'both disabled and missing can promote'              => [false, null, true, true, null, 'boost', true],
+            'disabled compensation still needs permission'       => [false, 20.5, false, true, null, 'intermittent', false],
+            'missing room readings still need permission'        => [true, null, false, true, null, 'intermittent', false],
             'disabled compensation still needs an active window' => [false, 20.5, true, false, null, 'intermittent', false],
-            'missing radiator data still needs an active window' => [true, null, true, false, null, 'intermittent', false],
-            'warm forecast off can be promoted to intermittent' => [true, null, true, true, 14, 'intermittent', true],
-            'warm forecast off remains off without permission' => [false, 20.5, false, true, 14, 'off', false],
+            'missing room readings still need an active window'  => [true, null, true, false, null, 'intermittent', false],
+            'warm forecast off can be promoted to intermittent'  => [true, null, true, true, 14, 'intermittent', true],
+            'warm forecast off remains off without permission'   => [false, 20.5, false, true, 14, 'off', false],
         ];
     }
 
@@ -1034,10 +1040,100 @@ class RadiatorHeatDemandTest extends TestCase
         $this->assertNull(Setting::where('key', 'hiveRadiatorOffTarget')->value('value'));
     }
 
-    public function test_a_missing_initial_room_fallback_disables_compensation_without_throwing(): void
+    #[DataProvider('ufhFallbackScenarios')]
+    public function test_recent_ufh_data_drives_compensation_when_radiator_data_is_missing(float $ufh, bool $boost, bool $peak, int $priority, string $expectedMode) : void
     {
-        $this->assertNull(RoomTemperatureProbe::read());
+        ControlledNibeController::prepare(null, $ufh, $boost, $peak);
+        $this->assertSame($expectedMode, ControlledNibeController::calculateHeatingMode($priority, 10, 10));
+        $this->assertSame('true', Setting::firstWhere('key', 'allowLoadCompensation')->value);
+        $this->assertNull(RadiatorHeatDemand::current());
+        $this->assertSame(0, ActivityLog::where('message', 'like', 'Boost is active:%')->count());
+        $this->assertSame(1, ActivityLog::where('message', 'like', 'Radiator temperature unavailable;%')->count());
+        $this->assertHiveTarget($priority, $priority === 30 ? 30 : 16);
+    }
+
+    public static function ufhFallbackScenarios() : array
+    {
+        return [
+            'warm UFH leaves idle pump off'       => [21.2, false, false, 10, 'off'],
+            'allow-heating threshold'             => [20, false, false, 10, 'intermittent'],
+            'continuous threshold'                => [19.5, false, false, 10, 'on'],
+            'large shortfall requests boost'      => [18.9, false, false, 10, 'boost'],
+            'cheap-window preheat'                => [20.4, true, false, 10, 'on'],
+            'cheap-window shortfall boost'        => [19.9, true, false, 10, 'boost'],
+            'warm UFH cannot start a cheap boost' => [21.2, true, false, 10, 'off'],
+            'peak suppresses preheat'             => [20.8, true, true, 10, 'off'],
+            'ordinary cycle preservation remains' => [21.2, false, false, 30, 'intermittent'],
+            'warm UFH permits peak wind-down'     => [21.2, false, true, 30, 'off'],
+            'UFH comfort demand survives peak'    => [19.4, false, true, 30, 'on'],
+        ];
+    }
+
+    public function test_room_availability_recovers_and_expires_without_retaining_a_radiator_hold() : void
+    {
+        ControlledNibeController::prepare(20.5, 22);
+        $this->assertSame('on', ControlledNibeController::calculateHeatingMode(30, 10, 10));
+        RadiatorHeatDemand::record(true, CarbonImmutable::now()->addHour());
+
+        ControlledNibeController::prepare(null, 22, false, true);
+        $this->setForecast(2);
+        $this->assertSame('off', ControlledNibeController::calculateHeatingMode(30, 10, 10));
+        $decision = json_decode(Setting::where('key', RadiatorHeatDemand::SETTING_KEY)->value('value'), true);
+        $this->assertNull($decision['boostHoldUntil']);
+        $this->assertSame('true', Setting::firstWhere('key', 'allowLoadCompensation')->value);
+
+        ControlledNibeController::prepare(null, null);
+        ControlledNibeController::calculateHeatingMode(10, 10, 10);
         $this->assertSame('false', Setting::firstWhere('key', 'allowLoadCompensation')->value);
+
+        ControlledNibeController::prepare(20.5, null);
+        $this->assertSame('extraBoost', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+        $this->assertSame('true', Setting::firstWhere('key', 'allowLoadCompensation')->value);
+        $this->assertTrue(RadiatorHeatDemand::current());
+    }
+
+    public function test_live_room_lookups_use_the_configured_window_and_ignore_stale_saved_values() : void
+    {
+        (require database_path('migrations/2023_10_12_122805_create_api_logs_table.php'))->up();
+        config()->set('emon.emonHpLocalEndpoint', 'https://emon.example.test');
+        config()->set('emon.emonHpLocalReadKey', 'test-key');
+        config()->set('nibe.roomTemperatureLookbackMinutes', 30);
+        DB::table('emon_feed_maps')->insert([
+            ['localFeedId' => 1, 'localName' => 'Rad_temperature'],
+            ['localFeedId' => 2, 'localName' => 'UFH_temperature'],
+        ]);
+        Setting::create(['key' => 'RoomTemperature[Rad_temperature]', 'value' => '18']);
+        $responses = new MockHandler([
+            new Response(200, [], '[]'),
+            new Response(200, [], json_encode([[CarbonImmutable::now()->subMinutes(5)->getTimestamp() * 1000, 19.4]])),
+        ]);
+        $requests = [];
+        $stack = HandlerStack::create($responses);
+        $stack->push(Middleware::history($requests));
+        $this->app->bind(Client::class, function($app, array $parameters) use ($stack)
+        {
+            return new Client($parameters['config'] + ['handler' => $stack]);
+        });
+        LiveRoomNibeController::prepareLiveRooms();
+
+        $this->assertSame('on', LiveRoomNibeController::calculateHeatingMode(10, 10, 10));
+        $this->assertSame('true', Setting::firstWhere('key', 'allowLoadCompensation')->value);
+        $this->assertNull(RadiatorHeatDemand::current());
+        $this->assertSame('18', Setting::firstWhere('key', 'RoomTemperature[Rad_temperature]')->value);
+        $this->assertSame('19.4', Setting::firstWhere('key', 'RoomTemperature[UFH_temperature]')->value);
+        $this->assertCount(2, $requests);
+        foreach ($requests as $request)
+        {
+            parse_str($request['request']->getUri()->getQuery(), $query);
+            $this->assertSame(CarbonImmutable::now()->startOfMinute()->subMinutes(30)->format('Uv'), $query['start']);
+            $this->assertSame(CarbonImmutable::now()->startOfMinute()->format('Uv'), $query['end']);
+        }
+    }
+
+    public function test_a_missing_room_reading_does_not_reuse_a_saved_temperature() : void
+    {
+        Setting::create(['key' => 'RoomTemperature[Rad_temperature]', 'value' => '18']);
+        $this->assertNull(RoomTemperatureProbe::read());
     }
 
     private function setForecast(float $temperature): void
@@ -1084,7 +1180,6 @@ class ControlledNibeController extends NibeController
         self::$boost = $boost;
         self::$peak = $peak;
         self::$defrost = $defrost;
-        Setting::updateOrCreate(['key' => 'allowLoadCompensation'], ['value' => $rad === null ? 'false' : 'true']);
     }
 
     protected static function getRoomTemperature(string $feedName, bool $updateSettings = true): ?float
@@ -1113,6 +1208,20 @@ class ScheduledPeakNibeController extends ControlledNibeController
     public static function isPeakImport(CarbonInterface $time, int $leadMinutes = 0) : bool
     {
         return NibeController::isPeakImport($time, $leadMinutes);
+    }
+}
+
+class LiveRoomNibeController extends ControlledNibeController
+{
+    public static function prepareLiveRooms() : void
+    {
+        parent::prepare(null, null);
+        static::$roomTemperature = null;
+    }
+
+    protected static function getRoomTemperature(string $feedName, bool $updateSettings = true) : ?float
+    {
+        return NibeController::getRoomTemperature($feedName, $updateSettings);
     }
 }
 

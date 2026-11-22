@@ -66,7 +66,9 @@
 				'radiator boost demand'     => [22, 22, true],
 				'idle boost threshold'     => [22.5, 22, true],
 				'UFH preheat demand'        => [24, 20.5, true],
-				'missing Rad uses fallback' => [null, 22, false],
+				'missing Rad uses warm UFH' => [null, 22, false],
+				'missing Rad uses UFH heat' => [null, 19.4, true],
+				'missing Rad uses preheat'  => [null, 20.5, true],
 			];
 		}
 
@@ -78,6 +80,21 @@
 			$adjustment->update(['value' => '1']);
 			$before = Setting::pluck('value', 'key')->all();
 			$this->assertTrue(DemandPredictionController::predict($this->points(), CarbonImmutable::now()));
+			$this->assertSame($before, Setting::pluck('value', 'key')->all());
+		}
+
+		public function test_ufh_only_prediction_ignores_a_cold_forecast_when_ufh_is_warm() : void
+		{
+			DemandPredictionController::$rooms = ['Rad_temperature' => null, 'UFH_temperature' => 22];
+			$forecast = json_decode(Setting::firstWhere('key', 'weather_data')->value, true);
+			foreach ($forecast as &$row)
+			{
+				$row['temperature'] = 2;
+			}
+			unset($row);
+			Setting::where('key', 'weather_data')->update(['value' => json_encode($forecast)]);
+			$before = Setting::pluck('value', 'key')->all();
+			$this->assertFalse(DemandPredictionController::predict($this->points(), CarbonImmutable::now()));
 			$this->assertSame($before, Setting::pluck('value', 'key')->all());
 		}
 
