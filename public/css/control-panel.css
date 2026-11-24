@@ -918,7 +918,7 @@ tbody tr:last-child td
 	margin-bottom: 7px;
 }
 
-.tariff-settings input, .tariff-settings select
+.tariff-settings input, .tariff-settings select, .setting-field select
 {
 	width: 100%;
 	min-width: 0;
@@ -1057,6 +1057,22 @@ tbody tr:last-child td
 {
 	outline: 2px solid #87a276;
 	outline-offset: 1px;
+}
+
+.setting-field select
+{
+	max-width: 250px;
+}
+
+.setting-field select:focus-visible
+{
+	outline: 2px solid #87a276;
+	outline-offset: 1px;
+}
+
+.setting-field select[aria-invalid=true]
+{
+	border-color: var(--danger);
 }
 
 .input-unit input

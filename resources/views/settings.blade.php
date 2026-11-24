@@ -64,6 +64,13 @@
 											<span class="switch-track" aria-hidden="true"></span>
 										</div>
 									</div>
+								@elseif($definition['type'] === 'select')
+									<label for="{{ $field }}">{{ $definition['label'] }}</label>
+									<select id="{{ $field }}" name="values[{{ $field }}]" required aria-describedby="help-{{ $field }}" @if($errors->has('values.'.$field)) aria-invalid="true" @endif>
+										@foreach($definition['options'] as $option => $label)
+											<option value="{{ $option }}" @selected($value === $option)>{{ $label }}</option>
+										@endforeach
+									</select>
 								@else
 									<label for="{{ $field }}">{{ $definition['label'] }}</label>
 									<div class="input-unit">

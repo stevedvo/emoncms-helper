@@ -110,7 +110,7 @@
 			$this->assertTrue(DemandPredictionController::predict($points, CarbonImmutable::now()));
 		}
 
-		public function test_heat_rad_zone_off_predicts_baseline_ufh_heating_without_room_or_forecast_data() : void
+		public function test_heat_rad_zone_off_reserves_heating_when_ufh_data_is_missing() : void
 		{
 			Setting::create(['key' => 'control.nibe.heatRadZone', 'value' => 'false']);
 			Setting::whereIn('key', ['weather_data', 'agile_schedule'])->delete();
@@ -118,6 +118,38 @@
 			$now = CarbonImmutable::now();
 			$this->assertTrue(DemandPredictionController::predict([], $now));
 			$this->assertTrue(DemandPredictionController::predict([], $now, TariffPeriods::window($now, ['start' => '22:00', 'end' => '00:00'])));
+		}
+
+		#[DataProvider('manualUfhDemand')]
+		public function test_heat_rad_zone_off_predicts_only_ufh_demand_even_without_load_compensation(float $ufh, bool $expected) : void
+		{
+			config()->set('nibe.heatRadZone', false);
+			config()->set('nibe.loadCompensationOn', false);
+			DemandPredictionController::$rooms = ['Rad_temperature' => 17, 'UFH_temperature' => $ufh];
+			$now = CarbonImmutable::now();
+			$before = Setting::pluck('value', 'key')->all();
+			$this->assertSame($expected, DemandPredictionController::predict($this->points(), $now));
+			$this->assertSame($expected, DemandPredictionController::predict($this->points(), $now, [$now->setTime(13, 0), $now->setTime(16, 0)]));
+			$this->assertSame($before, Setting::pluck('value', 'key')->all());
+		}
+
+		public static function manualUfhDemand() : array
+		{
+			return
+			[
+				'satisfied despite cold radiators' => [22, false],
+				'ordinary UFH demand'              => [19.8, true],
+				'upcoming preheat demand'          => [20.5, true],
+			];
+		}
+
+		public function test_manual_ufh_prediction_distinguishes_warm_windows_from_preheat_demand() : void
+		{
+			config()->set('nibe.heatRadZone', false);
+			DemandPredictionController::$rooms = ['Rad_temperature' => 17, 'UFH_temperature' => 20.5];
+			$now = CarbonImmutable::now();
+			$this->assertFalse(DemandPredictionController::predict($this->points(), $now, [$now, $now->addHour()]));
+			$this->assertTrue(DemandPredictionController::predict($this->points(), $now, [$now->setTime(13, 0), $now->setTime(14, 0)]));
 		}
 
 		public function test_uncompensated_forecast_and_scheduled_promotion_match_the_heating_rules() : void

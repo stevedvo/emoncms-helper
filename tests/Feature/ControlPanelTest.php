@@ -88,6 +88,26 @@ class ControlPanelTest extends TestCase
 		$this->assertSame('keep-this-token', Setting::firstWhere('key', 'nibe_token_current')->value);
 	}
 
+	public function test_heating_mode_override_defaults_to_none_and_all_choices_can_be_saved_and_reloaded() : void
+	{
+		$this->actingAs(User::factory()->create());
+		$this->get('/settings')->assertOk()->assertSeeInOrder(['Heating Mode Override', 'Automatic heating control'])
+			->assertSee('<option value="none" selected>No Override</option>', false);
+		$this->assertSame('none', ControlSettings::get('nibe.heatingModeOverride'));
+
+		foreach (['off', 'intermittent', 'on', 'boost', 'extraBoost', 'none'] as $mode)
+		{
+			$this->put('/settings', $this->payload(['nibe__heatingModeOverride' => $mode]))->assertSessionHasNoErrors()->assertRedirect('/settings');
+			$this->assertSame($mode, ControlSettings::get('nibe.heatingModeOverride'));
+			$this->assertSame(json_encode($mode), Setting::firstWhere('key', 'control.nibe.heatingModeOverride')->value);
+			$label = $mode === 'none' ? 'No Override' : $mode;
+			$this->get('/settings')->assertOk()->assertSee('<option value="'.$mode.'" selected>'.$label.'</option>', false);
+		}
+
+		$this->assertSame(6, ActivityLog::where('controller', ControlSettings::class)->where('method', 'save')->count());
+		Http::assertNothingSent();
+	}
+
 	public function test_hot_water_settings_are_available_disabled_by_default_and_can_be_saved() : void
 	{
 		$this->actingAs(User::factory()->create());
@@ -171,6 +191,10 @@ class ControlPanelTest extends TestCase
 	public static function invalidSettings(): array
 	{
 		return [
+			'unknown heating mode override'    => [['nibe__heatingModeOverride' => 'cooling']],
+			'wrong case heating mode override' => [['nibe__heatingModeOverride' => 'ExtraBoost']],
+			'boolean heating mode override'    => [['nibe__heatingModeOverride' => false]],
+			'array heating mode override'      => [['nibe__heatingModeOverride' => ['off']]],
 			'zero steering horizon' => [['nibe__minutesToDm' => 0]],
 			'zero offset factor' => [['nibe__offsetFactor' => 0]],
 			'invalid boolean' => [['nibe__dmOverride' => 'maybe']],

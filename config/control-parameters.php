@@ -23,8 +23,26 @@
 		'nibe.hotWaterUrgentTopTemperature'   => $number('Hot water', 'Urgent top temperature below', 38, 5, 55, '°C', 'The hot water top reading must also be strictly below this temperature for an urgent recharge. Normal recharges use the charging temperature.'),
 		'nibe.hotWaterDurationMinutes'        => $number('Hot water', 'Recharge duration allowance', 180, 30, 300, 'min', 'Expected time to finish a recharge, checked against the actual peak and dated saving sessions in Tariff periods. With default peak times, 180 minutes permits a start up to 13:00. Running cycles finish naturally.', true),
 		'nibe.hotWaterDataMaxAgeMinutes'      => $number('Hot water', 'Controller reading maximum age', 10, 1, 60, 'min', 'Require a poll and at least one live telemetry update this recent. Unchanged priority and charging values may have older change timestamps. The republished priority heartbeat is not used.', true),
+		'nibe.heatingModeOverride'            =>
+		[
+			'group'   => 'Heating',
+			'label'   => 'Heating Mode Override',
+			'default' => 'none',
+			'type'    => 'select',
+			'options' =>
+			[
+				'none'         => 'No Override',
+				'off'          => 'off',
+				'intermittent' => 'intermittent',
+				'on'           => 'on',
+				'boost'        => 'boost',
+				'extraBoost'   => 'extraBoost',
+			],
+			'unit'    => '',
+			'help'    => 'Temporarily replace the calculated heating mode, including its defrost and cooling decisions. Normal calculations still run and are logged. Requires Automatic heating control; does not override Hive zone demand or hot-water scheduling. Select No Override to resume normal mode selection.',
+		],
 		'nibe.dmOverride'                     => $toggle('Heating', 'Automatic heating control', false, 'Allow the five-minute control calculation to adjust NIBE flow settings. This does not disable hot-water or Hive commands.'),
-		'nibe.heatRadZone'                    => $toggle('Heating', 'Heat Rad Zone', true, 'Turn off for log-burner use. Use intermittent as the UFH baseline, with UFH temperature and preheat rules able to raise the mode. Request the Hive off target through Home Assistant every minute. The offset follows the resulting heating mode.'),
+		'nibe.heatRadZone'                    => $toggle('Heating', 'Heat Rad Zone', true, 'Turn off for log-burner use. UFH temperature, preheat and shortfall rules select the mode; a satisfied UFH zone selects off even during a running cycle. Missing UFH data retains intermittent. Check the Hive off target every minute, sending it unless feedback confirms it.'),
 		'nibe.loadCompensationOn'             => $toggle('Room temperatures', 'Use room temperatures', true, 'Use recent radiator readings with UFH minimum-temperature protection. If radiator data is unavailable, use the UFH thresholds and preheat/boost rules. Fall back to non-room control only when neither reading is usable.'),
 		'nibe.allowBoosts'                    => $toggle('Heating', 'Allow scheduled boost promotion', false, 'Promote the mode in boost windows only when room compensation is inactive (disabled or neither zone has usable data). Active room compensation uses radiator target adjustments and UFH preheating instead.'),
 		'nibe.cheapMode'                      => $toggle('Flow settings', 'Restrict flow settings (cheap mode)', false, 'Apply the restrictive offset limit across modes. This does not test the current electricity price.'),

@@ -446,15 +446,30 @@
 				$coolingOffsetCurrent   = $dmOverrideCollection->get("48739");
 
 				$htgMode = static::calculateHeatingMode($priority, $outdoorTemp, $avgOutdoorTemp);
-				// $htgMode = "boost";
+				$heatingModeOverride = ControlSettings::get('nibe.heatingModeOverride');
 
-				ActivityLog::create(
-				[
-					'controller' => __CLASS__,
-					'method'     => __FUNCTION__,
-					'level'      => "info",
-					'message'    => '$htgMode: '.$htgMode,
-				]);
+				if ($heatingModeOverride !== 'none')
+				{
+					ActivityLog::create(
+					[
+						'controller' => __CLASS__,
+						'method'     => __FUNCTION__,
+						'level'      => 'info',
+						'message'    => 'Heating Mode Override active: calculated mode "'.$htgMode.'" replaced with "'.$heatingModeOverride.'".',
+					]);
+
+					$htgMode = $heatingModeOverride;
+				}
+				else
+				{
+					ActivityLog::create(
+					[
+						'controller' => __CLASS__,
+						'method'     => __FUNCTION__,
+						'level'      => "info",
+						'message'    => '$htgMode: '.$htgMode,
+					]);
+				}
 
 				$setting = Setting::updateOrCreate(["key" => "htgMode"], ["value" => $htgMode]);
 
@@ -1174,6 +1189,11 @@
 						{
 							$ufhSatisfied = is_finite($ufhTemperature);
 
+							if (!$heatRadZone && $ufhSatisfied)
+							{
+								$htgMode = "off";
+							}
+
 							ActivityLog::create(
 							[
 								'controller' => __CLASS__,
@@ -1187,9 +1207,10 @@
 			}
 
 			// The peak start offset supplies the wind-down lead; do not add a second early window.
-			$windDown = $peakImport && $ufhSatisfied && ($radiatorHeatRequired === false || ($loadCompensationActive && $radTemperature === null));
+			$ufhOnlySatisfied = !$heatRadZone && $ufhSatisfied;
+			$windDown = $ufhOnlySatisfied || ($peakImport && $ufhSatisfied && ($radiatorHeatRequired === false || ($loadCompensationActive && $radTemperature === null)));
 
-			// Preserve a running cycle unless the available room inputs permit peak wind-down.
+			// Preserve a running cycle unless peak wind-down applies or manual UFH-only demand is satisfied.
 			if ($htgMode === "off" && $priority === 30)
 			{
 				if (!$windDown)
@@ -1202,7 +1223,7 @@
 					'controller' => __CLASS__,
 					'method'     => __FUNCTION__,
 					'level'      => "info",
-					'message'    => $windDown ? 'Available room temperatures are satisfied during peak controls. Allowing the heating cycle to wind down in off mode.' : '$htgMode was "off" but currently heating so changed to "intermittent"',
+					'message'    => $ufhOnlySatisfied ? 'Heat Rad Zone is off and UFH is satisfied. Allowing the heating cycle to wind down in off mode.' : ($windDown ? 'Available room temperatures are satisfied during peak controls. Allowing the heating cycle to wind down in off mode.' : '$htgMode was "off" but currently heating so changed to "intermittent"'),
 				]);
 			}
 
@@ -1439,7 +1460,10 @@
 
 		protected static function hotWaterHeatingRequired(array $points, CarbonImmutable $now, ?array $window = null) : ?bool
 		{
-			if (!ControlSettings::get('nibe.heatRadZone'))
+			$heatRadZone = ControlSettings::get('nibe.heatRadZone');
+			$ufhOnlyTemperature = !$heatRadZone ? static::hotWaterRoomTemperature('UFH_temperature') : null;
+
+			if (!$heatRadZone && $ufhOnlyTemperature === null)
 			{
 				return true;
 			}
@@ -1468,9 +1492,9 @@
 			$useForecast = ControlSettings::get('weather.useForecast');
 			$low = $useForecast ? WeatherController::getNextDayLowTemperatures() : null;
 			$high = $useForecast ? WeatherController::getNextDayHighTemperatures() : null;
-			$rad = ControlSettings::get('nibe.loadCompensationOn') ? static::hotWaterRoomTemperature('Rad_temperature') : null;
-			$ufh = ControlSettings::get('nibe.loadCompensationOn') ? static::hotWaterRoomTemperature('UFH_temperature') : null;
-			$loadCompensation = ControlSettings::get('nibe.loadCompensationOn') && ($rad !== null || $ufh !== null);
+			$rad = $heatRadZone && ControlSettings::get('nibe.loadCompensationOn') ? static::hotWaterRoomTemperature('Rad_temperature') : null;
+			$ufh = !$heatRadZone ? $ufhOnlyTemperature : (ControlSettings::get('nibe.loadCompensationOn') ? static::hotWaterRoomTemperature('UFH_temperature') : null);
+			$loadCompensation = !$heatRadZone || (ControlSettings::get('nibe.loadCompensationOn') && ($rad !== null || $ufh !== null));
 			$previous = RadiatorHeatDemand::previous();
 			$schedules = json_decode(Setting::firstWhere('key', 'agile_schedule')?->value ?? 'null', true);
 

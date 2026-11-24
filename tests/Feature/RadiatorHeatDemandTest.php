@@ -1025,18 +1025,38 @@ class RadiatorHeatDemandTest extends TestCase
     public static function ufhOnlyScenarios() : array
     {
         return [
-            'warm UFH keeps baseline despite cold radiators'   => [17, 22, false, false, false, 'intermittent'],
+            'warm UFH switches off despite cold radiators'     => [17, 22, false, false, false, 'off'],
+            'exact allow-heating threshold'                    => [17, 20, false, false, false, 'intermittent'],
             'UFH on threshold'                                 => [17, 19.5, false, false, false, 'on'],
             'exact boost shortfall requests boost'             => [17, 19, false, false, false, 'boost'],
             'larger shortfall requests boost'                  => [17, 18.9, false, false, false, 'boost'],
             'cheap window preheats UFH'                        => [17, 20.5, true, false, false, 'on'],
-            'peak suppresses preheat'                          => [17, 20.5, true, true, false, 'intermittent'],
+            'peak suppresses preheat'                          => [17, 20.5, true, true, false, 'off'],
+            'satisfied preheat target switches off'            => [17, 21.1, true, false, false, 'off'],
             'defrost limit still applies'                      => [17, 18.9, false, false, true, 'on'],
             'missing radiator reading still permits UFH on'    => [null, 19.5, false, false, false, 'on'],
             'missing radiator reading still permits UFH boost' => [null, 18.9, false, false, false, 'boost'],
             'manual UFH can request extraBoost'                => [null, 18.4, false, false, false, 'extraBoost'],
+            'exact extraBoost shortfall'                       => [17, 18.5, false, false, false, 'extraBoost'],
             'missing room readings keep baseline'              => [null, null, true, false, false, 'intermittent'],
         ];
+    }
+
+    public function test_satisfied_manual_ufh_stays_off_at_idle_or_heating_priority_even_with_a_cold_forecast() : void
+    {
+        config()->set('nibe.heatRadZone', false);
+        config()->set('nibe.loadCompensationOn', false);
+        $this->setForecast(-5);
+
+        foreach ([false, true] as $peak)
+        {
+            foreach ([10, 30] as $priority)
+            {
+                ControlledNibeController::prepare(17, 22, true, $peak);
+                $this->assertSame('off', ControlledNibeController::calculateHeatingMode($priority, -5, -5));
+                $this->assertFalse(RadiatorHeatDemand::current());
+            }
+        }
     }
 
     public function test_heat_rad_zone_off_repeats_the_off_target_and_resumes_after_reenabling() : void
