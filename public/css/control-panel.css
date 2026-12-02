@@ -392,6 +392,13 @@ h2
 	color: #a6b49e;
 }
 
+.battery-report
+{
+	color: var(--muted);
+	font-size: 12px;
+	margin: 8px 0 12px;
+}
+
 .metric-grid
 {
 	display: grid;

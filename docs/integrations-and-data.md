@@ -4,6 +4,15 @@
 
 Source entry points: [NIBE](../app/Http/Controllers/NibeController.php), [Emoncms](../app/Http/Controllers/EmonController.php), [weather](../app/Http/Controllers/WeatherController.php), [Octopus](../app/Http/Controllers/OctopusController.php), [Home Assistant](../app/Http/Controllers/HomeAssistantController.php), and [HTTP wrapper](../app/APIs/API.php).
 
+## SolaX Cloud
+
+The signed-in **Battery** page reads the latest telemetry for one residential inverter and its battery from the European SolaX Developer API. It shows state of charge, measured battery power, battery temperature, voltage and inverter readings where SolaX supplies them. Each device shows its own report time in UK time. Opening or refreshing the page checks for data, with responses cached for one minute. The page uses read access only.
+
+1. Create a dedicated application in the [SolaX Developer Portal](https://developer.solaxcloud.com/home) and authorize **Data Monitoring Service** (`API_Telemetry_V2`) for your installation. A separate application avoids sharing an access token with Predbat or another integration.
+2. Copy the application's Client ID and Client Secret from its **Authorization** tab into `SOLAX_CLIENT_ID` and `SOLAX_CLIENT_SECRET` in the app's local `.env` file.
+3. Set `SOLAX_INVERTER_SERIAL` to the inverter's device serial shown in SolaX Cloud. If SolaX assigns the battery its own serial number, set `SOLAX_BATTERY_SERIAL` as well. With that setting blank, the app requests battery readings through the inverter serial.
+4. Open **Battery** in the control panel. If Laravel's configuration is cached, rebuild it with `php artisan config:cache` after editing `.env`.
+
 ## NIBE / myUplink
 
 `NibeAPI` reads configuration and existing `settings` rows for `nibe_token_current` and `nibe_token_expiry`. Both rows must exist before its constructor succeeds. If the stored expiry is in the past, it requests a token using `client_credentials`, the configured client ID/secret, and scope `READSYSTEM WRITESYSTEM`, then updates the two rows. Refresh-token handling is commented out; `systemId` is loaded but device requests use `deviceId`.

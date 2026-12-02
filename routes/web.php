@@ -5,6 +5,7 @@
 	use App\Http\Controllers\SessionController;
 	use App\Http\Controllers\LogBrowserController;
 	use App\Http\Controllers\HiveDataController;
+	use App\Http\Controllers\BatteryController;
 
 	/*
 	|--------------------------------------------------------------------------
@@ -28,6 +29,7 @@
 		Route::get('/', [DashboardController::class, 'index'])->name('dashboard');
 		Route::redirect('/home', '/');
 		Route::get('/dashboard/feeds', [DashboardController::class, 'feeds'])->name('dashboard.feeds');
+		Route::get('/battery', [BatteryController::class, 'show'])->name('battery');
 		Route::get('/settings', [SettingsController::class, 'index'])->name('settings');
 		Route::get('/settings/hive', [HiveDataController::class, 'show'])->name('settings.hive');
 		Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
