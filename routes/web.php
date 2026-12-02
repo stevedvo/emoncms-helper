@@ -30,6 +30,7 @@
 		Route::redirect('/home', '/');
 		Route::get('/dashboard/feeds', [DashboardController::class, 'feeds'])->name('dashboard.feeds');
 		Route::get('/battery', [BatteryController::class, 'show'])->name('battery');
+		Route::put('/battery/charging-windows/{window}', [BatteryController::class, 'updateWindow'])->where('window', '[12]')->name('battery.charging-windows.update');
 		Route::get('/settings', [SettingsController::class, 'index'])->name('settings');
 		Route::get('/settings/hive', [HiveDataController::class, 'show'])->name('settings.hive');
 		Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');

@@ -2,9 +2,13 @@
 	namespace App\Http\Controllers;
 
 	use App\APIs\SolaXAPI;
+	use App\Services\SolaXChargeSchedule;
 	use Carbon\CarbonImmutable;
 	use Carbon\Exceptions\InvalidFormatException;
+	use Illuminate\Http\RedirectResponse;
+	use Illuminate\Http\Request;
 	use Illuminate\Http\Response;
+	use RuntimeException;
 
 	class BatteryController extends Controller
 	{
@@ -24,7 +28,7 @@
 			'deviceStatus'        => ['Inverter status code', ''],
 		];
 
-		public function show(SolaXAPI $api) : Response
+		public function show(SolaXAPI $api, SolaXChargeSchedule $schedule) : Response
 		{
 			$configured = $api->configured();
 			$snapshot = $configured ? $api->latest() : [];
@@ -34,7 +38,65 @@
 				'inverter' => $this->section('Inverter', $snapshot['inverter'] ?? [], self::INVERTER_METRICS),
 			];
 
-			return response()->view('battery', ['configured' => $configured, 'error' => $snapshot['error'] ?? null, 'sections' => $sections])->header('Cache-Control', 'no-store');
+			$scheduleConfigured = $schedule->configured();
+			$windows = [];
+			$scheduleError = null;
+			if ($scheduleConfigured)
+			{
+				try
+				{
+					$windows = $schedule->read();
+				}
+				catch (RuntimeException $e)
+				{
+					$scheduleError = $e->getMessage();
+				}
+			}
+
+			return response()->view('battery',
+			[
+				'configured'         => $configured,
+				'cloudInverterSerial' => trim((string)config('solax.inverterSerial')),
+				'error'              => $snapshot['error'] ?? null,
+				'sections'           => $sections,
+				'scheduleConfigured' => $scheduleConfigured,
+				'windows'            => $windows,
+				'scheduleError'      => $scheduleError,
+			])->header('Cache-Control', 'no-store');
+		}
+
+		public function updateWindow(Request $request, SolaXChargeSchedule $schedule, int $window) : RedirectResponse
+		{
+			$bag = 'chargingWindow'.$window;
+			$values = $request->validateWithBag($bag,
+			[
+				'startTime'   => ['required', 'date_format:H:i'],
+				'endTime'     => ['required', 'date_format:H:i'],
+				'maxCapacity' => ['required', 'integer', 'between:'.SolaXChargeSchedule::MIN_CAPACITY.','.SolaXChargeSchedule::MAX_CAPACITY],
+				'revision'    => ['required', 'string', 'size:64'],
+			], [],
+			[
+				'startTime'   => 'start charge time',
+				'endTime'     => 'end charge time',
+				'maxCapacity' => 'charge max capacity',
+			]);
+
+			$redirect = redirect()->to(route('battery').'#charging-windows');
+			try
+			{
+				$changed = $schedule->updateWindow($window,
+				[
+					'startTime'   => $values['startTime'],
+					'endTime'     => $values['endTime'],
+					'maxCapacity' => (int)$values['maxCapacity'],
+				], $values['revision']);
+			}
+			catch (RuntimeException $e)
+			{
+				return $redirect->withErrors(['save' => $e->getMessage()], $bag);
+			}
+
+			return $redirect->with('status', $changed ? 'Charging window '.$window.' saved and verified on the inverter.' : 'Charging window '.$window.' already has these settings.');
 		}
 
 		private function section(string $title, array $snapshot, array $metrics) : array

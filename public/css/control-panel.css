@@ -399,6 +399,68 @@ h2
 	margin: 8px 0 12px;
 }
 
+.battery-schedule
+{
+	margin-top: 28px;
+	scroll-margin-top: 20px;
+}
+
+.battery-schedule>h2
+{
+	margin-bottom: 8px;
+}
+
+.cloud-schedule-heading
+{
+	flex-wrap: wrap;
+	padding: 0;
+}
+
+.cloud-schedule-heading .battery-report
+{
+	margin-bottom: 0;
+}
+
+.cloud-charge-fields
+{
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.charge-window-grid
+{
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr));
+	gap: 17px;
+}
+
+.charge-window
+{
+	padding: 20px;
+}
+
+.charge-window h3
+{
+	font-size: 15px;
+	margin: 0 0 14px;
+}
+
+.charge-window-fields
+{
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 14px;
+	margin-bottom: 16px;
+}
+
+.charge-window-fields .setting-field
+{
+	padding: 0;
+	border: 0;
+}
+
 .metric-grid
 {
 	display: grid;

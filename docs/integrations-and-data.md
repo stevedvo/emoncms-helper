@@ -6,12 +6,30 @@ Source entry points: [NIBE](../app/Http/Controllers/NibeController.php), [Emoncm
 
 ## SolaX Cloud
 
-The signed-in **Battery** page reads the latest telemetry for one residential inverter and its battery from the European SolaX Developer API. It shows state of charge, measured battery power, battery temperature, voltage and inverter readings where SolaX supplies them. Each device shows its own report time in UK time. Opening or refreshing the page checks for data, with responses cached for one minute. The page uses read access only.
+The signed-in **Battery** page reads the latest telemetry for one residential inverter and its battery from the European SolaX Developer API. It shows state of charge, measured battery power, battery temperature, voltage and inverter readings where SolaX supplies them. Each device shows its own report time in UK time. Opening or refreshing the page checks for data, with responses cached for one minute. This integration uses read access in SolaX Cloud.
 
 1. Create a dedicated application in the [SolaX Developer Portal](https://developer.solaxcloud.com/home) and authorize **Data Monitoring Service** (`API_Telemetry_V2`) for your installation. A separate application avoids sharing an access token with Predbat or another integration.
 2. Copy the application's Client ID and Client Secret from its **Authorization** tab into `SOLAX_CLIENT_ID` and `SOLAX_CLIENT_SECRET` in the app's local `.env` file.
 3. Set `SOLAX_INVERTER_SERIAL` to the inverter's device serial shown in SolaX Cloud. If SolaX assigns the battery its own serial number, set `SOLAX_BATTERY_SERIAL` as well. With that setting blank, the app requests battery readings through the inverter serial.
 4. Open **Battery** in the control panel. If Laravel's configuration is cached, rebuild it with `php artisan config:cache` after editing `.env`.
+
+### SolaX Cloud charging windows on the X1-Hybrid G3
+
+The local Chrome extension connects the **Battery** page at `http://emoncms-helper.localhost/battery` to the SolaX Cloud **Work Mode** popup. It uses Chrome's existing SolaX sign-in and the configured inverter serial. Extension messages transfer the six schedule values and the serial between the two pages. The extension has no credential storage and uses the popup's own controls.
+
+1. Open `chrome://extensions` in Chrome, enable **Developer mode**, and choose **Load unpacked**. Select the repository folder [browser-extension/solax-schedules](../browser-extension/solax-schedules).
+2. In the same Chrome profile, open SolaX Cloud and go to your inverter’s **Manage → Remote Settings → Work Mode**. Reopen an existing popup after loading the extension.
+3. Reload **Battery**, then select **Read windows**. Edit the start time, end time, or charge limit, then select **Save window 1** or **Save window 2**. The extension checks the current settings before writing and refreshes the SolaX popup to verify the saved values.
+
+The browser helper is for manual edits while the Work Mode popup is open in **Force Time Use** mode. Save each window separately. If a save is interrupted, use **Read windows** to see what was applied. [Chrome extension loading instructions](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
+
+### Local Modbus charging windows on the X1-Hybrid G3
+
+The **Charging windows** editor uses local Modbus TCP to read and save the start time, end time and charge max capacity separately for each Force Time Use window. Set `SOLAX_MODBUS_HOST` to the inverter's local Ethernet address or a compatible Modbus TCP gateway. The defaults for `SOLAX_MODBUS_PORT` and `SOLAX_MODBUS_UNIT` are `502` and `1`. The app uses `SOLAX_INVERTER_SERIAL` to match the local device before accessing the schedule.
+
+For a wired inverter, check **Settings → Ethernet** on the inverter or look for its Ethernet device in the router's connected-devices list. For a Wi-Fi connection, check the logger model and firmware against SolaX's compatibility list. [X1-Hybrid G3 manual](https://lk.solaxpower.com/uploads/file/x1-hybrid-g3-user-manual-en.pdf#page=28) · [SolaX Modbus TCP compatibility](https://kb.solaxpower.com/solution/detail/ff8080818407e2a701840a22dec20032)
+
+The displayed times use the inverter's clock and each capacity is an integer from 5 to 100%. Save the window you edited. The app checks for intervening changes, writes the changed values and reads them back before reporting success. The schedule follows the inverter's existing work mode and grid-charge permissions.
 
 ## NIBE / myUplink
 

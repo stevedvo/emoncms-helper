@@ -1,0 +1,117 @@
+(() =>
+{
+	const section = document.querySelector('#cloud-charging-windows[data-inverter-serial]');
+	if (location.pathname !== '/battery' || !section)
+	{
+		return;
+	}
+
+	const serial = section.dataset.inverterSerial;
+	const status = section.querySelector('[role="status"]');
+	const readButton = section.querySelector('[data-read-charge-windows]');
+	const forms = new Map(Array.from(section.querySelectorAll('form[data-charge-window]'), form => [Number(form.dataset.chargeWindow), form]));
+	const fieldsets = section.querySelectorAll('fieldset');
+	const verified = new Map();
+	let busy = false;
+
+	const setStatus = (message, error = false) =>
+	{
+		status.textContent = message;
+		status.classList.toggle('field-error', error);
+	};
+
+	const showWindow = (number, values) =>
+	{
+		const form = forms.get(number);
+		const window = normaliseWindow(values);
+		for (const field of chargingFields)
+		{
+			form.elements.namedItem(field).value = window[field];
+		}
+
+		verified.set(number, window);
+	};
+
+	const request = async (message, pending, onSuccess) =>
+	{
+		busy = true;
+		readButton.disabled = true;
+		fieldsets.forEach(fieldset => { fieldset.disabled = true; });
+		setStatus(pending);
+		try
+		{
+			const result = await chrome.runtime.sendMessage({ ...message, serial });
+			if (!result?.windows)
+			{
+				throw new Error(result?.error || 'The Chrome helper did not receive settings from SolaX Cloud.');
+			}
+
+			onSuccess(result.windows);
+		}
+		catch (error)
+		{
+			verified.clear();
+			setStatus(describeError(error), true);
+		}
+		finally
+		{
+			busy = false;
+			readButton.disabled = false;
+			fieldsets.forEach(fieldset => { fieldset.disabled = !verified.has(Number(fieldset.form.dataset.chargeWindow)); });
+		}
+	};
+
+	readButton.addEventListener('click', event =>
+	{
+		if (!event.isTrusted || busy)
+		{
+			return;
+		}
+
+		request({ type: 'read' }, 'Reading both charging windows…', windows =>
+		{
+			showWindow(1, windows[1]);
+			showWindow(2, windows[2]);
+			setStatus('Both windows read from SolaX Cloud.');
+		});
+	});
+
+	for (const [number, form] of forms)
+	{
+		form.addEventListener('submit', event =>
+		{
+			event.preventDefault();
+			const previous = verified.get(number);
+			if (!event.isTrusted || busy || !previous)
+			{
+				return;
+			}
+
+			let desired;
+			try
+			{
+				desired = normaliseWindow(Object.fromEntries(new FormData(form)));
+			}
+			catch (error)
+			{
+				setStatus(describeError(error), true);
+				return;
+			}
+
+			if (!changedFields(previous, desired).length)
+			{
+				setStatus('Window '+number+' already has these settings.');
+				return;
+			}
+
+			request({ type: 'save', windowNumber: number, previous, desired }, 'Saving and verifying window '+number+'…', windows =>
+			{
+				showWindow(number, windows[number]);
+				setStatus('Window '+number+' saved and verified in SolaX Cloud.');
+			});
+		});
+	}
+
+	readButton.disabled = false;
+	setStatus('Open Work Mode in SolaX Cloud and select Read windows.');
+})();

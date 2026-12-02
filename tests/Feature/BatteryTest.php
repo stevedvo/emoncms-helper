@@ -82,6 +82,9 @@
 				->assertSee('Importing')
 				->assertSee('Unavailable')
 				->assertSee('9 Jul 2026, 13:02:45 BST')
+				->assertSee('data-inverter-serial="TEST-INVERTER"', false)
+				->assertSee('SolaX Cloud charging windows')
+				->assertSee('data-read-charge-windows disabled', false)
 				->assertDontSee('test-secret')
 				->assertDontSee('test-token');
 			Http::assertSent(fn (Request $request) => $request->url() === self::TOKEN_URL

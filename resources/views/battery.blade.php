@@ -71,4 +71,11 @@
 			</section>
 		@endforeach
 	@endif
+
+	@if($configured)
+		@include('battery.cloud-charging-windows')
+	@endif
+	@if($scheduleConfigured)
+		@include('battery.charging-windows')
+	@endif
 @endsection
