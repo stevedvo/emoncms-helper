@@ -17,7 +17,7 @@
 		}
 
 		// Deliberately no process-lifetime cache: saved edits are visible on the next read.
-		public static function get(string $key): bool|int|float
+		public static function get(string $key) : bool|int|float|string
 		{
 			$definition = self::definitions()[$key] ?? throw new InvalidArgumentException('Unknown control parameter: '.$key);
 			$stored = Setting::where('key', self::PREFIX.$key)->value('value');
@@ -111,8 +111,18 @@
 			});
 		}
 
-		private static function cast(mixed $value, array $definition): bool|int|float
+		private static function cast(mixed $value, array $definition) : bool|int|float|string
 		{
+			if ($definition['type'] === 'select')
+			{
+				if (!is_string($value) || !array_key_exists($value, $definition['options']))
+				{
+					throw new InvalidArgumentException('Invalid selection control value.');
+				}
+
+				return $value;
+			}
+
 			if ($definition['type'] === 'boolean')
 			{
 				$boolean = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);

@@ -1,0 +1,36 @@
+# Paste into a new automation's YAML editor.
+alias: Send Hive Data to API
+description: Send Hive state changes and a heartbeat to emoncms-helper for inspection
+triggers:
+  - trigger: state
+    entity_id: climate.{entity_id}
+  - trigger: time_pattern
+    minutes: "/1"
+  - trigger: homeassistant
+    event: start
+actions:
+  - variables:
+      hive_entity: climate.{entity_id}
+  - action: rest_command.send_hive_to_api
+    data:
+      json_payload: >-
+        {% set hive = states[hive_entity] %}
+        {% set known = hive is defined and hive is not none %}
+        {{
+          {
+            'entity_id': hive_entity,
+            'sent_at': utcnow().isoformat(),
+            'state': states(hive_entity),
+            'available': has_value(hive_entity),
+            'current_temperature': state_attr(hive_entity, 'current_temperature'),
+            'target_temperature': state_attr(hive_entity, 'temperature'),
+            'temperature_unit': '°C',
+            'hvac_action': state_attr(hive_entity, 'hvac_action'),
+            'last_changed': hive.last_changed.isoformat() if known else none,
+            'last_updated': hive.last_updated.isoformat() if known else none,
+            'last_reported': hive.last_reported.isoformat() if known and hive.last_reported is defined else none,
+            'attributes': hive.attributes if known else {}
+          } | tojson
+        }}
+mode: queued
+max: 5

@@ -5,6 +5,7 @@
 	use App\Services\TariffPeriods;
 	use Carbon\CarbonImmutable;
 	use Illuminate\Foundation\Http\FormRequest;
+	use Illuminate\Validation\Rule;
 
 	class UpdateControlSettingsRequest extends FormRequest
 	{
@@ -21,6 +22,13 @@
 
 			foreach ($definitions as $key => $definition)
 			{
+				if ($definition['type'] === 'select')
+				{
+					$rules['values.'.ControlSettings::field($key)] = ['sometimes', 'required', 'string', Rule::in(array_keys($definition['options']))];
+
+					continue;
+				}
+
 				$type = $definition['type'] === 'number' ? 'numeric' : $definition['type'];
 				$rules['values.'.ControlSettings::field($key)] = ['sometimes', 'required', $type];
 

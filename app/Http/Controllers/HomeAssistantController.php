@@ -8,6 +8,7 @@
 	use App\Models\ActivityLog;
 	use App\Models\NibeFeedItem;
 	use App\Services\RadiatorHeatDemand;
+	use App\Services\HiveFeedback;
 
 	class HomeAssistantController extends Controller
 	{
@@ -18,34 +19,38 @@
 				if (!ControlSettings::get('nibe.heatRadZone'))
 				{
 					$targetTemp = ControlSettings::get('hive.targetOffTemp');
-					app(HomeAssistantAPI::class)->adjustHiveThermostat($targetTemp);
 					RadiatorHeatDemand::record(false, null, true);
-					ActivityLog::create(
-					[
-						'controller' => __CLASS__,
-						'method'     => __FUNCTION__,
-						'level'      => 'info',
-						'message'    => 'Heat Rad Zone is off. Requested Hive target '.$targetTemp.'degC through Home Assistant.',
-					]);
+					$reason = 'Heat Rad Zone is off; targetTemp is '.$targetTemp.'degC';
+				}
+				else
+				{
+					$latestPriorityNibeFeedItem = NibeFeedItem::where('parameterId', "49994")->orderBy('id', "desc")->first();
 
-					return;
+					if (!($latestPriorityNibeFeedItem instanceof NibeFeedItem))
+					{
+						throw new Exception("NibeFeedItem not found");
+					}
+
+					$priority = (int)$latestPriorityNibeFeedItem->rawValue;
+					$radiatorHeatRequired = $priority === 30 ? RadiatorHeatDemand::current() : null;
+					$targetTemp = ControlSettings::get('hive.targetOffTemp');
+
+					// Cooling retains its existing behaviour. Unknown heating demand falls back to priority.
+					if ($priority === 60 || ($priority === 30 && $radiatorHeatRequired !== false))
+					{
+						$targetTemp = ControlSettings::get('hive.targetOnTemp');
+					}
+
+					$reason = "Priority is '$priority'; radiatorHeatRequired is ".json_encode($radiatorHeatRequired)."; targetTemp is ".$targetTemp."degC";
 				}
 
-				$latestPriorityNibeFeedItem = NibeFeedItem::where('parameterId', "49994")->orderBy('id', "desc")->first();
+				$feedback = HiveFeedback::latest();
+				$confirmed = HiveFeedback::targetConfirmed($targetTemp, $feedback);
 
-				if (!($latestPriorityNibeFeedItem instanceof NibeFeedItem))
+				if (!$confirmed)
 				{
-					throw new Exception("NibeFeedItem not found");
-				}
-
-				$priority = (int)$latestPriorityNibeFeedItem->rawValue;
-				$radiatorHeatRequired = $priority === 30 ? RadiatorHeatDemand::current() : null;
-				$targetTemp = ControlSettings::get('hive.targetOffTemp');
-
-				// Cooling retains its existing behaviour. Unknown heating demand falls back to priority.
-				if ($priority === 60 || ($priority === 30 && $radiatorHeatRequired !== false))
-				{
-					$targetTemp = ControlSettings::get('hive.targetOnTemp');
+					HiveFeedback::recordTargetRequest($targetTemp, $feedback);
+					app(HomeAssistantAPI::class)->adjustHiveThermostat($targetTemp);
 				}
 
 				ActivityLog::create(
@@ -53,11 +58,8 @@
 					'controller' => __CLASS__,
 					'method'     => __FUNCTION__,
 					'level'      => "info",
-					'message'    => "Priority is '$priority'; radiatorHeatRequired is ".json_encode($radiatorHeatRequired)."; targetTemp is ".$targetTemp."degC",
+					'message'    => $reason.'; reported target '.json_encode($feedback['targetTemperature'] ?? null).'; '.($confirmed ? 'Hive target confirmed; no command needed.' : 'Requested target through Home Assistant.'),
 				]);
-
-				$homeAssistant = app(HomeAssistantAPI::class);
-				$homeAssistant->adjustHiveThermostat($targetTemp);
 			}
 			catch (Throwable $e)
 			{

@@ -60,7 +60,7 @@ Radiator demand is recorded separately from the overall mode. While NIBE is spac
 
 Peak controls start at **16:00 Europe/London** by default, keeping the normal radiator target in place through the former 14:40 early cut-off. The existing **18:35** finish is retained. Both boundaries have live minute offsets under **Settings → Weather and boosts**, shared by radiator peak reduction, UFH preheat suppression and the cold-forecast peak minimum-mode rule. The separate stored boost windows still determine when preheat margins and boost adjustments apply.
 
-UFH keeps its normal comfort thresholds during peak periods. During boost windows outside peak import, a configurable preheat margin raises both UFH thresholds (by 1°C by default) to bring heat into the annexe earlier. The margin is editable in Settings and follows the existing boost-window/forecast decision. UFH can also request at least `boost` when its shortfall from the allow-heating threshold plus active preheat margin exceeds a configurable X (default 1°C). These UFH rules do not create radiator demand, and the later defrost/cooling rules retain precedence.
+UFH keeps its normal comfort thresholds during peak periods. During boost windows outside peak import, a configurable preheat margin raises both UFH thresholds (by 1°C by default) to bring heat into the annexe earlier. The margin is editable in Settings and follows the existing boost-window/forecast decision. UFH can also request at least `boost` when its shortfall from the allow-heating threshold plus active preheat margin is at least a configurable X (default 1°C), or `extraBoost` when it reaches the separate extraBoost shortfall (default 1.5°C). The extraBoost check runs first and also works when radiator readings are unavailable. These UFH rules do not create radiator demand, and the later defrost/cooling rules retain precedence.
 
 ## Where to look in the source
 
@@ -77,7 +77,7 @@ UFH keeps its normal comfort thresholds during peak periods. During boost window
 | `app/Services/ActivityLogSummariser.php`, `app/Mail/`, `resources/views/emails/` | Administrator reports and notification formatting. |
 | `app/Services/ControlSettings.php`, `config/control-parameters.php` | Editable operating-parameter catalogue, typed live reads, import and audited saves. |
 | `routes/web.php`, `resources/views/`, `public/css/control-panel.css`, `public/js/` | Authenticated dashboard, settings and log pages, saved searches, login, responsive styling and Emon refresh. |
-| `routes/api.php` | Existing weather-ingestion endpoint and Sanctum user endpoint. |
+| `routes/api.php` | Weather ingestion, authenticated Hive feedback collection, and the Sanctum user endpoint. |
 
 ## Getting started
 
@@ -91,6 +91,8 @@ php artisan app:create-user
 ```
 
 The import preserves existing saved parameters. The account command prompts privately for a password; no default login or public registration is provided. See [the control-panel guide](docs/control-panel.md) for details.
+
+Home Assistant can [post Hive feedback](docs/home-assistant-hive-feedback.md) for temperature fallback and setpoint confirmation. The shared room sensor history setting (default 180 minutes) applies to radiator emonTH, Hive and UFH readings, in that order. Recent feedback matching the requested setpoint suppresses repeated commands, with post-command report checks and retries when feedback is unusable. **Settings → Hive feedback** displays the snapshot; sender examples use `climate.petit_pois`.
 
 The existing tests can be run with:
 

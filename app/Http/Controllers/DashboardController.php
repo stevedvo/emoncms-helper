@@ -7,6 +7,7 @@
 	use App\Services\ControlSettings;
 	use App\Services\LocalEmonFeeds;
 	use App\Services\HotWaterStatus;
+	use App\Services\RoomTemperature;
 	use Carbon\CarbonImmutable;
 	use Illuminate\Support\Facades\DB;
 	use Throwable;
@@ -19,7 +20,7 @@
 			$readings = NibeFeedItem::joinSub($latest, 'latest', fn ($join) => $join->on('nibe_feed_items.id', '=', 'latest.id'))
 				->leftJoin('nibe_parameters', 'nibe_parameters.parameterId', '=', 'nibe_feed_items.parameterId')
 				->select('nibe_feed_items.*', 'nibe_parameters.title', 'nibe_parameters.unit')->get()->keyBy('parameterId');
-			$state = Setting::whereIn('key', ['htgMode', 'radiatorHeatDemand', 'hotWaterControl'])->get()->keyBy('key');
+			$state = Setting::whereIn('key', ['htgMode', 'radiatorHeatDemand', 'hotWaterControl', RoomTemperature::RADIATOR_SOURCE_KEY])->get()->keyBy('key');
 			$demand = json_decode($state->get('radiatorHeatDemand')?->value ?? 'null', true);
 			$demandAge = is_array($demand) && is_int($demand['calculatedAt'] ?? null) ? CarbonImmutable::now()->timestamp - $demand['calculatedAt'] : null;
 			$demandValid = $demandAge !== null && $demandAge >= 0 && $demandAge <= ControlSettings::get('hive.radiatorDemandMaxAgeMinutes') * 60 && is_bool($demand['required'] ?? null)
@@ -41,6 +42,7 @@
 				'priorityCode'           => $priority,
 				'radiatorDemand'         => $demandValid ? ($demand['required'] ? 'Heat requested' : 'No heat requested') : 'Fallback / unavailable',
 				'demandAge'              => $demandAge,
+				'radiatorSource'         => json_decode($state->get(RoomTemperature::RADIATOR_SOURCE_KEY)?->value ?? 'null', true),
 				'controlEnabled'         => ControlSettings::get('nibe.dmOverride'),
 				'warnings'               => $warnings,
 				'changes'                => ActivityLog::where('controller', ControlSettings::class)->where('method', 'save')->latest('id')->limit(6)->get(),

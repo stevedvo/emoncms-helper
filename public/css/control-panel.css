@@ -464,6 +464,22 @@ h2
 	margin-bottom: 23px;
 }
 
+.hive-data-body
+{
+	padding: 0 25px 25px;
+}
+
+.hive-data-payload
+{
+	margin: 18px 0 0;
+	max-height: 65vh;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	font-size: 12px;
+	line-height: 1.6;
+}
+
 .panel
 {
 	background: var(--surface);
@@ -902,7 +918,7 @@ tbody tr:last-child td
 	margin-bottom: 7px;
 }
 
-.tariff-settings input, .tariff-settings select
+.tariff-settings input, .tariff-settings select, .setting-field select
 {
 	width: 100%;
 	min-width: 0;
@@ -1041,6 +1057,22 @@ tbody tr:last-child td
 {
 	outline: 2px solid #87a276;
 	outline-offset: 1px;
+}
+
+.setting-field select
+{
+	max-width: 250px;
+}
+
+.setting-field select:focus-visible
+{
+	outline: 2px solid #87a276;
+	outline-offset: 1px;
+}
+
+.setting-field select[aria-invalid=true]
+{
+	border-color: var(--danger);
 }
 
 .input-unit input

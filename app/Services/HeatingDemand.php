@@ -46,6 +46,11 @@
 			$radiators = $rad === null ? null : RadiatorHeatDemand::evaluate($rad, $threshold, $previousRadiatorDemand, $priority);
 			$underfloor = $ufh === null ? null : $ufh <= self::ufhThresholds($boost, $peak)['intermittent'];
 
+			if ($rad === null && $ufh !== null)
+			{
+				return $underfloor;
+			}
+
 			if ($radiators === true || $underfloor === true)
 			{
 				return true;

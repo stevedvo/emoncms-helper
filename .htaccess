@@ -1,0 +1,11 @@
+# When reached through WAMP's parent www site, only public/ may be served.
+# Laravel's public/.htaccess continues to handle routes inside that directory.
+<FilesMatch "^\.">
+	Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+	RewriteEngine On
+	RewriteRule ^public(?:/|$) - [L]
+	RewriteRule ^ - [F,L]
+</IfModule>

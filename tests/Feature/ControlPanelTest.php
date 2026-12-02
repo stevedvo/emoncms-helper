@@ -69,10 +69,12 @@ class ControlPanelTest extends TestCase
 		Setting::create(['key' => 'weather_data', 'value' => 'private-weather-state']);
 		$this->get('/settings')->assertOk()->assertSee('value="-225"', false)
 			->assertSee('UFH: allow heating at')->assertSee('No scheduler restart needed.')
+			->assertSee('UFH: extraBoost shortfall')
 			->assertSee('Radiator demand hysteresis (each side)')
 			->assertDontSee('secret-not-for-the-page')->assertDontSee('private-bearer-token')->assertDontSee('private-weather-state');
 		$this->assertSame(count(ControlSettings::definitions()), Setting::where('key', 'like', 'control.%')->count());
 		$this->assertSame(-225, ControlSettings::get('nibe.dmTarget'));
+		$this->assertSame(1.5, ControlSettings::get('nibe.ufhExtraBoostTempShortfall'));
 	}
 
 	public function test_import_command_preserves_saved_values_and_runtime_state(): void
@@ -84,6 +86,26 @@ class ControlPanelTest extends TestCase
 		$this->artisan('settings:import')->expectsOutput('Imported 0 operating parameters. Existing database settings were preserved.')->assertSuccessful();
 		$this->assertSame(-230, ControlSettings::get('nibe.dmTarget'));
 		$this->assertSame('keep-this-token', Setting::firstWhere('key', 'nibe_token_current')->value);
+	}
+
+	public function test_heating_mode_override_defaults_to_none_and_all_choices_can_be_saved_and_reloaded() : void
+	{
+		$this->actingAs(User::factory()->create());
+		$this->get('/settings')->assertOk()->assertSeeInOrder(['Heating Mode Override', 'Automatic heating control'])
+			->assertSee('<option value="none" selected>No Override</option>', false);
+		$this->assertSame('none', ControlSettings::get('nibe.heatingModeOverride'));
+
+		foreach (['off', 'intermittent', 'on', 'boost', 'extraBoost', 'none'] as $mode)
+		{
+			$this->put('/settings', $this->payload(['nibe__heatingModeOverride' => $mode]))->assertSessionHasNoErrors()->assertRedirect('/settings');
+			$this->assertSame($mode, ControlSettings::get('nibe.heatingModeOverride'));
+			$this->assertSame(json_encode($mode), Setting::firstWhere('key', 'control.nibe.heatingModeOverride')->value);
+			$label = $mode === 'none' ? 'No Override' : $mode;
+			$this->get('/settings')->assertOk()->assertSee('<option value="'.$mode.'" selected>'.$label.'</option>', false);
+		}
+
+		$this->assertSame(6, ActivityLog::where('controller', ControlSettings::class)->where('method', 'save')->count());
+		Http::assertNothingSent();
 	}
 
 	public function test_hot_water_settings_are_available_disabled_by_default_and_can_be_saved() : void
@@ -169,6 +191,10 @@ class ControlPanelTest extends TestCase
 	public static function invalidSettings(): array
 	{
 		return [
+			'unknown heating mode override'    => [['nibe__heatingModeOverride' => 'cooling']],
+			'wrong case heating mode override' => [['nibe__heatingModeOverride' => 'ExtraBoost']],
+			'boolean heating mode override'    => [['nibe__heatingModeOverride' => false]],
+			'array heating mode override'      => [['nibe__heatingModeOverride' => ['off']]],
 			'zero steering horizon' => [['nibe__minutesToDm' => 0]],
 			'zero offset factor' => [['nibe__offsetFactor' => 0]],
 			'invalid boolean' => [['nibe__dmOverride' => 'maybe']],
@@ -186,6 +212,8 @@ class ControlPanelTest extends TestCase
             'excessive UFH preheat margin' => [['nibe__ufhBoostTempAdjust' => 3.1]],
 			'zero UFH boost shortfall' => [['nibe__ufhBoostTempShortfall' => 0]],
 			'excessive UFH boost shortfall' => [['nibe__ufhBoostTempShortfall' => 5.1]],
+			'zero UFH extraBoost shortfall' => [['nibe__ufhExtraBoostTempShortfall' => 0]],
+			'excessive UFH extraBoost shortfall' => [['nibe__ufhExtraBoostTempShortfall' => 5.1]],
 			'start offset below range' => [['octopus__offsetToOn' => -181]],
 			'end offset above range' => [['octopus__offsetToOff' => 181]],
 			'fractional start offset' => [['octopus__offsetToOn' => -15.5]],

@@ -1,0 +1,12 @@
+# Merge this command into your existing rest_command section in configuration.yaml.
+rest_command:
+  send_hive_to_api:
+    url: "http://192.168.0.12/emoncms-helper/public/api/hive_data"
+    method: post
+    headers:
+      Authorization: !secret emoncms_helper_hive_authorization
+      Accept: "application/json"
+    content_type: "application/json"
+    payload: >-
+      {{ json_payload if json_payload is string else json_payload | tojson }}
+    timeout: 10
