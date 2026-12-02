@@ -21,7 +21,7 @@ The local Chrome extension connects the **Battery** page at `http://emoncms-help
 2. In the same Chrome profile, open SolaX Cloud and go to your inverter’s **Manage → Remote Settings → Work Mode**. Reopen an existing popup after loading the extension.
 3. Reload **Battery**, then select **Read windows**. Edit the start time, end time, or charge limit, then select **Save window 1** or **Save window 2**. The extension checks the current settings before writing and refreshes the SolaX popup to verify the saved values.
 
-The browser helper is for manual edits while the Work Mode popup is open in **Force Time Use** mode. Save each window separately. If a save is interrupted, use **Read windows** to see what was applied. [Chrome extension loading instructions](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
+The browser helper is for manual edits while the Work Mode popup is open in **Force Time Use** mode. Save each window separately. The helper sends each changed field once and retries readback if the inverter is slow or the save response is inconclusive. If readback shows a value different from the request, the app displays the value SolaX reported. To pick up an extension update, reload it in `chrome://extensions`, reopen Work Mode, and refresh **Battery**. [Chrome extension loading instructions](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
 
 ### Local Modbus charging windows on the X1-Hybrid G3
 

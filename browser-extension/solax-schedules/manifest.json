@@ -2,7 +2,7 @@
 	"manifest_version": 3,
 	"name": "Emoncms Helper – SolaX Charging Windows",
 	"description": "Read and edit X1-Hybrid G3 charging windows from the local Battery page using an open SolaX Cloud Work Mode window.",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"host_permissions": ["https://global.solaxcloud.com/blue/remoteSetting/*"],
 	"background": {
 		"service_worker": "background.js"

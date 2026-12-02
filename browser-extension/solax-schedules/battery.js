@@ -38,12 +38,20 @@
 		readButton.disabled = true;
 		fieldsets.forEach(fieldset => { fieldset.disabled = true; });
 		setStatus(pending);
+		const waiting = setTimeout(() => setStatus('Still waiting for SolaX Cloud. Leave the Work Mode window open.'), 12000);
 		try
 		{
 			const result = await chrome.runtime.sendMessage({ ...message, serial });
 			if (!result?.windows)
 			{
 				throw new Error(result?.error || 'The Chrome helper did not receive settings from SolaX Cloud.');
+			}
+
+			if (result.error)
+			{
+				showWindow(message.windowNumber, result.windows[message.windowNumber]);
+				setStatus(result.error, true);
+				return;
 			}
 
 			onSuccess(result.windows);
@@ -55,6 +63,7 @@
 		}
 		finally
 		{
+			clearTimeout(waiting);
 			busy = false;
 			readButton.disabled = false;
 			fieldsets.forEach(fieldset => { fieldset.disabled = !verified.has(Number(fieldset.form.dataset.chargeWindow)); });

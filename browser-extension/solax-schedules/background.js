@@ -7,7 +7,7 @@ const settingsPage = 'https://global.solaxcloud.com/blue/remoteSetting/*';
 async function openWorkMode(serial)
 {
 	const tabs = await chrome.tabs.query({ url: settingsPage });
-	const available = await Promise.all(tabs.map(async tab =>
+	const identifyTabs = () => Promise.all(tabs.map(async tab =>
 	{
 		try
 		{
@@ -19,6 +19,14 @@ async function openWorkMode(serial)
 			return null;
 		}
 	}));
+	let available = await identifyTabs();
+	if (tabs.length && available.every(id => id === null))
+	{
+		// A newly opened popup can exist before Chrome has injected its content script.
+		await new Promise(resolve => setTimeout(resolve, 1000));
+		available = await identifyTabs();
+	}
+
 	const matches = available.filter(id => id !== null);
 	if (matches.length > 1)
 	{
