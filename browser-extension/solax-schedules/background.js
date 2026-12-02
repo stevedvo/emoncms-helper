@@ -3,6 +3,8 @@ importScripts('schedule.js');
 const busyInverters = new Set();
 const batteryOrigin = 'http://emoncms-helper.localhost';
 const settingsPage = 'https://global.solaxcloud.com/blue/remoteSetting/*';
+const scheduleAlarm = 'solax-charging-schedule';
+let polling = false;
 
 async function openWorkMode(serial)
 {
@@ -66,6 +68,10 @@ async function sendToWorkMode(message)
 			desired: normaliseWindow(message.desired)
 		};
 	}
+	else if (message.type === 'scheduledSave')
+	{
+		request = { ...message, serial };
+	}
 
 	if (busyInverters.has(serial))
 	{
@@ -73,9 +79,14 @@ async function sendToWorkMode(message)
 	}
 
 	busyInverters.add(serial);
+
+	// A vendor command can outlast Chrome's idle timeout while the popup waits for the inverter.
+	const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo(), 20000);
+
 	try
 	{
 		const tabId = await openWorkMode(serial);
+
 		try
 		{
 			return await chrome.tabs.sendMessage(tabId, request);
@@ -87,24 +98,136 @@ async function sendToWorkMode(message)
 	}
 	finally
 	{
+		clearInterval(keepAlive);
 		busyInverters.delete(serial);
 	}
 }
 
+async function ensureScheduleAlarm()
+{
+	if (!await chrome.alarms.get(scheduleAlarm))
+	{
+		await chrome.alarms.create(scheduleAlarm, { periodInMinutes: 1 });
+	}
+}
+
+async function pairSchedule(token)
+{
+	if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token))
+	{
+		throw new Error('The Battery page did not return a valid connection token.');
+	}
+
+	await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+	await chrome.storage.local.set({ scheduleToken: token });
+	await ensureScheduleAlarm();
+	return { connected: true };
+}
+
+async function scheduleApi(action, token, body = {})
+{
+	const response = await fetch(`${batteryOrigin}/api/solax-schedule/${action}`,
+	{
+		method: 'POST',
+		headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', 'Content-Type': 'application/json' },
+		body: JSON.stringify(body),
+		credentials: 'omit',
+		redirect: 'error',
+		signal: AbortSignal.timeout(10000)
+	});
+
+	if (!response.ok)
+	{
+		throw new Error(`SolaX schedule ${action} returned HTTP ${response.status}.`);
+	}
+
+	return response.status === 204 ? null : response.json();
+}
+
+async function pollSchedule()
+{
+	if (polling || busyInverters.size)
+	{
+		return;
+	}
+
+	polling = true;
+
+	try
+	{
+		const { scheduleToken } = await chrome.storage.local.get('scheduleToken');
+
+		if (!scheduleToken)
+		{
+			return;
+		}
+
+		const task = await scheduleApi('claim', scheduleToken);
+
+		if (!task)
+		{
+			return;
+		}
+
+		const result = { id: task.id, attempt: task.attempt };
+
+		try
+		{
+			const readback = await sendToWorkMode({ type: 'scheduledSave', serial: task.serial, startTime: task.startTime, endTime: task.endTime, deadline: task.deadline * 1000 - 5000 });
+
+			if (readback?.error || readback?.windows?.[1]?.startTime !== task.startTime || readback?.windows?.[1]?.endTime !== task.endTime)
+			{
+				throw new Error(readback?.error || 'SolaX did not confirm both Window 1 times.');
+			}
+
+			result.startTime = readback.windows[1].startTime;
+			result.endTime = readback.windows[1].endTime;
+		}
+		catch (error)
+		{
+			result.error = describeError(error).slice(0, 500);
+		}
+
+		await scheduleApi('result', scheduleToken, result);
+	}
+	catch (error)
+	{
+		console.warn(describeError(error));
+	}
+	finally
+	{
+		polling = false;
+	}
+}
+
+const startSchedulePolling = () => ensureScheduleAlarm().then(pollSchedule).catch(error => console.warn(describeError(error)));
+chrome.runtime.onStartup.addListener(startSchedulePolling);
+chrome.runtime.onInstalled.addListener(startSchedulePolling);
+
+chrome.alarms.onAlarm.addListener(alarm =>
+{
+	if (alarm.name === scheduleAlarm)
+	{
+		pollSchedule();
+	}
+});
+
 chrome.runtime.onMessage.addListener((message, sender, respond) =>
 {
-	if (sender.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.url || !['read', 'save'].includes(message?.type))
+	if (sender.id !== chrome.runtime.id || sender.frameId !== 0 || !sender.url || !['read', 'save', 'pairSchedule'].includes(message?.type))
 	{
 		return;
 	}
 
 	const url = new URL(sender.url);
+
 	if (url.origin !== batteryOrigin || url.pathname !== '/battery')
 	{
 		return;
 	}
 
-	sendToWorkMode(message).then(respond, error => respond({ error: describeError(error) }));
+	const operation = message.type === 'pairSchedule' ? pairSchedule(message.token) : sendToWorkMode(message);
+	operation.then(respond, error => respond({ error: describeError(error) }));
 
 	return true;
 });

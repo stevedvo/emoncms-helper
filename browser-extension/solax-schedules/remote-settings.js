@@ -4,6 +4,7 @@ const cloudFieldLabels =
 	endTime: /^charge end time$/i,
 	maxCapacity: /^charge max (?:capacity|capatity)(?:\s*\(%\))?$/i
 };
+
 const loadingSelector = '.van-toast--loading';
 const noticeSelector = '.van-toast:not(.van-toast--loading), .van-dialog';
 const cloudResponseTimeout = 35000;
@@ -16,6 +17,7 @@ class CloudResponseError extends Error {}
 function workModeSerial()
 {
 	const [route, query] = location.hash.split('?');
+
 	if (location.origin !== 'https://global.solaxcloud.com' || location.pathname !== '/blue/remoteSetting/' || route.toLowerCase() !== '#/workmode')
 	{
 		return null;
@@ -23,6 +25,7 @@ function workModeSerial()
 
 	const params = new URLSearchParams(query);
 	const serial = params.get('sn');
+
 	return params.get('inverterType') === '3' && serial && inverterSerial.test(serial) ? serial.toUpperCase() : null;
 }
 
@@ -47,10 +50,12 @@ function windowRows(number)
 	const heading = singleMatch(visibleMatches('.van-divider').filter(node => label.test(node.textContent.trim())),
 		'Open the Work Mode section in Force Time Use mode so both charge periods are visible.');
 	const rows = {};
+
 	for (let row = heading.nextElementSibling; row && !row.matches('.van-divider'); row = row.nextElementSibling)
 	{
 		const text = row.querySelector(':scope > .pltxt')?.textContent.trim().replace(/\s+/g, ' ') || '';
 		const field = chargingFields.find(key => cloudFieldLabels[key].test(text));
+
 		if (field)
 		{
 			if (rows[field])
@@ -88,10 +93,12 @@ function readDisplayedWindows(serial)
 	requireWorkMode(serial);
 
 	const windows = {};
+
 	for (const number of [1, 2])
 	{
 		const rows = windowRows(number);
 		const values = Object.fromEntries(chargingFields.map(field => [field, fieldInput(rows[field]).value]));
+
 		if (Object.values(values).includes(''))
 		{
 			return null;
@@ -113,11 +120,13 @@ function waitForInterface(check, message, timeout, trigger, ErrorType = Error)
 			clearTimeout(timer);
 			settle(value);
 		};
+
 		const inspect = () =>
 		{
 			try
 			{
 				const result = check();
+
 				if (result)
 				{
 					finish(resolve, result);
@@ -128,9 +137,11 @@ function waitForInterface(check, message, timeout, trigger, ErrorType = Error)
 				finish(reject, error);
 			}
 		};
+
 		const observer = new MutationObserver(inspect);
 		const timer = setTimeout(() => finish(reject, new ErrorType(message)), timeout);
 		observer.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+
 		try
 		{
 			trigger?.();
@@ -148,6 +159,7 @@ async function runCloudCommand(serial, button, result, timeoutMessage)
 	const remainingTime = () =>
 	{
 		const remaining = workModeDeadline - Date.now();
+
 		if (remaining <= 0)
 		{
 			throw new Error('The SolaX operation ran out of time. Read the current windows before trying again.');
@@ -155,14 +167,17 @@ async function runCloudCommand(serial, button, result, timeoutMessage)
 
 		return Math.min(cloudResponseTimeout, remaining);
 	};
+
 	await waitForInterface(() => !visibleMatches(loadingSelector).length, 'The SolaX window is still busy. Reopen Work Mode if it stays on Loading.', remainingTime());
 
 	const previousNotices = new Map(visibleMatches(noticeSelector).map(node => [node, node.textContent.trim()]));
 	let started = false;
+
 	return waitForInterface(() =>
 	{
 		requireWorkMode(serial);
 		const activeNotices = visibleMatches(noticeSelector);
+
 		for (const node of previousNotices.keys())
 		{
 			if (!activeNotices.includes(node))
@@ -178,9 +193,11 @@ async function runCloudCommand(serial, button, result, timeoutMessage)
 		}
 
 		const notices = activeNotices.filter(node => previousNotices.get(node) !== node.textContent.trim());
+
 		for (const notice of notices)
 		{
 			const message = notice.textContent.trim();
+
 			if (/login has expired|please log in|please sign in/i.test(message))
 			{
 				throw new Error('Your SolaX Cloud session expired. Sign in again and reopen Work Mode.');
@@ -206,6 +223,7 @@ async function runCloudCommand(serial, button, result, timeoutMessage)
 	}, timeoutMessage, remainingTime(), () =>
 	{
 		requireWorkMode(serial);
+		remainingTime();
 		button.click();
 	}, CloudResponseError);
 }
@@ -222,6 +240,7 @@ async function readCloudWindows(serial, accept = () => true, delays = [0, 2500])
 {
 	let windows;
 	let lastError;
+
 	for (const delay of delays)
 	{
 		if (delay)
@@ -261,6 +280,7 @@ async function readCloudWindows(serial, accept = () => true, delays = [0, 2500])
 async function selectTime(input, desired)
 {
 	const pickerSelector = '.van-datetime-picker';
+
 	if (visibleMatches(pickerSelector).length)
 	{
 		throw new Error('Close the time picker in the SolaX window and try again.');
@@ -268,16 +288,18 @@ async function selectTime(input, desired)
 
 	const picker = await waitForInterface(() => visibleMatches(pickerSelector)[0], 'The SolaX time picker did not open.', 6000, () => input.click());
 	const columns = visibleMatches('.van-picker-column', picker);
+
 	if (columns.length !== 2)
 	{
 		throw new Error('The SolaX time picker did not show separate hour and minute controls.');
 	}
 
 	const parts = desired.split(':');
+
 	for (const [index, column] of columns.entries())
 	{
-		const option = singleMatch(visibleMatches('.van-picker-column__item', column).filter(item => item.textContent.trim() === parts[index]),
-			'The SolaX time picker did not offer the requested value.');
+		const option = singleMatch(visibleMatches('.van-picker-column__item', column).filter(item => item.textContent.trim() === parts[index]), 'The SolaX time picker did not offer the requested value.');
+
 		if (!option.matches('.van-picker-column__item--selected'))
 		{
 			await waitForInterface(() => option.matches('.van-picker-column__item--selected'), 'Could not select the requested SolaX time.', 6000, () => option.click());
@@ -293,8 +315,7 @@ async function setCloudField(serial, number, field, value)
 	requireWorkMode(serial);
 	const row = windowRows(number)[field];
 	const input = fieldInput(row);
-	const save = singleMatch(visibleMatches('button', row).filter(button => button.textContent.trim() === 'Save' && !button.disabled),
-		'The Save button for this SolaX setting is unavailable.');
+	const save = singleMatch(visibleMatches('button', row).filter(button => button.textContent.trim() === 'Save' && !button.disabled), 'The Save button for this SolaX setting is unavailable.');
 
 	if (field === 'maxCapacity')
 	{
@@ -312,6 +333,7 @@ async function setCloudField(serial, number, field, value)
 	}
 
 	requireWorkMode(serial);
+
 	if (input.value !== String(value))
 	{
 		throw new Error('The SolaX field did not match the requested value before saving.');
@@ -322,22 +344,30 @@ async function setCloudField(serial, number, field, value)
 
 async function handleWorkModeRequest(request)
 {
-	const { serial, windowNumber, previous, desired } = request;
+	const { serial } = request;
+	const scheduled = request.type === 'scheduledSave';
+	const windowNumber = scheduled ? 1 : request.windowNumber;
 	const current = await readCloudWindows(serial);
+
 	if (request.type === 'read')
 	{
 		return { windows: current };
 	}
 
-	if (changedFields(previous, current[windowNumber]).length)
+	if (!scheduled && changedFields(request.previous, current[windowNumber]).length)
 	{
 		return { windows: current, error: 'This window changed in SolaX Cloud. Review the values just read back before saving again.' };
 	}
 
+	const desired = scheduled ? normaliseWindow({ startTime: request.startTime, endTime: request.endTime, maxCapacity: current[1].maxCapacity }) : request.desired;
+	const fields = scheduled ? ['startTime', 'endTime'] : chargingFields;
+
 	let windows = current;
-	for (const field of changedFields(current[windowNumber], desired))
+
+	for (const field of fields.filter(field => windows[windowNumber][field] !== desired[field]))
 	{
 		let responseError = null;
+
 		try
 		{
 			await setCloudField(serial, windowNumber, field, desired[field]);
@@ -370,7 +400,7 @@ async function handleWorkModeRequest(request)
 		}
 	}
 
-	if (changedFields(windows[windowNumber], desired).length)
+	if (fields.some(field => windows[windowNumber][field] !== desired[field]))
 	{
 		return { windows, error: 'SolaX reported a different window after the save. Review the values just read back.' };
 	}
@@ -391,7 +421,7 @@ chrome.runtime.onMessage.addListener((request, sender, respond) =>
 		return;
 	}
 
-	if (!['read', 'save'].includes(request?.type))
+	if (!['read', 'save', 'scheduledSave'].includes(request?.type))
 	{
 		return;
 	}
@@ -403,9 +433,18 @@ chrome.runtime.onMessage.addListener((request, sender, respond) =>
 	}
 
 	workModeBusy = true;
-	workModeDeadline = Date.now() + 220000;
-	handleWorkModeRequest(request).finally(() => { workModeBusy = false; })
-		.then(respond, error => respond({ error: describeError(error) }));
+	const deadline = Date.now() + 220000;
+	workModeDeadline = request.type === 'scheduledSave' ? Math.min(deadline, request.deadline) : deadline;
+
+	if (!Number.isFinite(workModeDeadline))
+	{
+		workModeBusy = false;
+		respond({ error: 'The scheduled update did not include a valid deadline.' });
+
+		return;
+	}
+
+	handleWorkModeRequest(request).finally(() => { workModeBusy = false; }).then(respond, error => respond({ error: describeError(error) }));
 
 	return true;
 });

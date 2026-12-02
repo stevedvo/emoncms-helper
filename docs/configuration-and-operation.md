@@ -32,6 +32,7 @@ The definitions are in `app/Console/Kernel.php`. Timings below describe requeste
 | `nibe:priorityHeartbeat` | Every 10 seconds | Reposts the latest stored priority to local and remote Emoncms. |
 | `nibe:getData` | Every minute | Calls myUplink, stores/publishes readings; every fifth minute can write NIBE heating/cooling settings and hot-water schedule mode, and publishes forecasts. |
 | `ha:adjustHiveThermostat` | Every minute | Checks the desired Hive target against recent feedback; sends the target through the HA webhook when unconfirmed. |
+| `solax:schedule-tick` | Every minute | Tracks the optional Window 1 switches and emails unresolved failures. |
 | `emon:sync` | Every 30 minutes | Compares selected local/remote feeds and stores differences; backlog upload is a placeholder. |
 | `logs:cleanUp` | Daily at midnight | Deletes old activity/API logs by retention period. |
 | `admin:emails` | Daily at 06:00 | Sends a summary of the previous 24 hours' error logs. |
@@ -65,6 +66,7 @@ Calling `php artisan nibe:getData` manually performs its real integrations, incl
 | Rate-fetch cutoff/reset | Explicit Europe/London, editable; default 16:30. |
 | Cheapest/most-expensive rate search ranges | Explicit Europe/London; editable in Tariff periods. |
 | Cosy schedule starts and hot-water checks | Explicit Europe/London. |
+| SolaX Window 1 switches | 10:00 and 17:00 Europe/London. |
 | Emailed rate labels | Explicit Europe/London. |
 | Persisted control schedule timestamps | Integer Unix seconds, compared as instants. |
 | Feed reads / historical comparisons | Unix milliseconds; NIBE readings and input posts use seconds. |

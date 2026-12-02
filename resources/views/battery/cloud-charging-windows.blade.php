@@ -7,6 +7,11 @@
 		<button class="button secondary" type="button" data-read-charge-windows disabled>Read windows</button>
 	</div>
 	<p class="battery-report" role="status">Load the SolaX Charging Windows Chrome extension, then reload this page.</p>
+	<form class="panel cloud-schedule-pair" method="post" action="{{ route('battery.schedule.pair') }}" data-solax-schedule-pair>
+		@csrf
+		<p class="battery-report" role="status">Connect this Chrome profile to run the <a href="{{ route('settings') }}#solax-schedule">automatic charging schedule</a>.</p>
+		<button class="button secondary" type="submit" disabled>Connect Chrome for automation</button>
+	</form>
 	<div class="charge-window-grid">
 		@foreach([1, 2] as $number)
 			<form class="panel charge-window" data-charge-window="{{ $number }}" aria-labelledby="cloud-charge-window-{{ $number }}">

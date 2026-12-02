@@ -1,6 +1,7 @@
 (() =>
 {
 	const section = document.querySelector('#cloud-charging-windows[data-inverter-serial]');
+
 	if (location.pathname !== '/battery' || !section)
 	{
 		return;
@@ -9,6 +10,7 @@
 	const serial = section.dataset.inverterSerial;
 	const status = section.querySelector('[role="status"]');
 	const readButton = section.querySelector('[data-read-charge-windows]');
+	const pairForm = section.querySelector('[data-solax-schedule-pair]');
 	const forms = new Map(Array.from(section.querySelectorAll('form[data-charge-window]'), form => [Number(form.dataset.chargeWindow), form]));
 	const fieldsets = section.querySelectorAll('fieldset');
 	const verified = new Map();
@@ -39,9 +41,11 @@
 		fieldsets.forEach(fieldset => { fieldset.disabled = true; });
 		setStatus(pending);
 		const waiting = setTimeout(() => setStatus('Still waiting for SolaX Cloud. Leave the Work Mode window open.'), 12000);
+
 		try
 		{
 			const result = await chrome.runtime.sendMessage({ ...message, serial });
+
 			if (!result?.windows)
 			{
 				throw new Error(result?.error || 'The Chrome helper did not receive settings from SolaX Cloud.');
@@ -91,12 +95,14 @@
 		{
 			event.preventDefault();
 			const previous = verified.get(number);
+
 			if (!event.isTrusted || busy || !previous)
 			{
 				return;
 			}
 
 			let desired;
+
 			try
 			{
 				desired = normaliseWindow(Object.fromEntries(new FormData(form)));
@@ -119,6 +125,63 @@
 				setStatus('Window '+number+' saved and verified in SolaX Cloud.');
 			});
 		});
+	}
+
+	if (pairForm)
+	{
+		const pairButton = pairForm.querySelector('button');
+		const pairStatus = pairForm.querySelector('[role="status"]');
+
+		pairForm.addEventListener('submit', async event =>
+		{
+			event.preventDefault();
+
+			if (!event.isTrusted || pairButton.disabled)
+			{
+				return;
+			}
+
+			pairButton.disabled = true;
+			pairStatus.classList.remove('field-error');
+			pairStatus.textContent = 'Connecting Chrome for automatic updates…';
+
+			try
+			{
+				const response = await fetch('/battery/schedule/pair',
+				{
+					method: 'POST',
+					body: new FormData(pairForm),
+					headers: { Accept: 'application/json' },
+					redirect: 'error',
+					signal: AbortSignal.timeout(10000)
+				});
+
+				if (!response.ok)
+				{
+					throw new Error('Could not connect Chrome. Reload the signed-in Battery page and check the inverter configuration.');
+				}
+
+				const { token } = await response.json();
+				const result = await chrome.runtime.sendMessage({ type: 'pairSchedule', token });
+
+				if (!result?.connected)
+				{
+					throw new Error(result?.error || 'The Chrome helper did not confirm the connection.');
+				}
+
+				pairStatus.textContent = 'This Chrome profile is connected. Keep Chrome and the signed-in Work Mode window open.';
+			}
+			catch (error)
+			{
+				pairStatus.textContent = describeError(error);
+				pairStatus.classList.add('field-error');
+			}
+			finally
+			{
+				pairButton.disabled = false;
+			}
+		});
+		pairButton.disabled = false;
 	}
 
 	readButton.disabled = false;

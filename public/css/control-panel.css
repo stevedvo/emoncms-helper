@@ -410,15 +410,42 @@ h2
 	margin-bottom: 8px;
 }
 
-.cloud-schedule-heading
+.battery-schedule .cloud-schedule-heading
 {
 	flex-wrap: wrap;
+	gap: 10px 16px;
 	padding: 0;
 }
 
 .cloud-schedule-heading .battery-report
 {
 	margin-bottom: 0;
+}
+
+#cloud-charging-windows>.battery-report
+{
+	margin: 12px 0;
+}
+
+.cloud-schedule-pair
+{
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px 16px;
+	padding: 12px 20px;
+	margin-bottom: 16px;
+}
+
+.cloud-schedule-pair .battery-report
+{
+	flex: 1 1 240px;
+	margin: 0;
+}
+
+.cloud-schedule-pair .button
+{
+	margin-left: auto;
 }
 
 .cloud-charge-fields
@@ -1021,6 +1048,46 @@ tbody tr:last-child td
 {
 	position: static;
 	margin: 20px;
+}
+
+#solax-schedule .panel-note
+{
+	margin-bottom: 8px;
+}
+
+.solax-schedule-toggle
+{
+	padding: 0 25px 10px;
+}
+
+#solax-schedule .tariff-time-grid
+{
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+	padding-block: 16px;
+}
+
+#solax-schedule .tariff-time-window h3
+{
+	grid-column: 1 / -1;
+	margin: 0;
+}
+
+#solax-schedule .save-bar
+{
+	margin: 0 25px 20px;
+	padding: 12px 16px;
+	flex-wrap: wrap;
+}
+
+#solax-schedule .save-bar p
+{
+	flex: 1 1 270px;
+	margin: 0;
+}
+
+#solax-schedule .save-bar .button
+{
+	margin-left: auto;
 }
 
 .settings-nav
@@ -2034,6 +2101,16 @@ tbody tr:last-child td
 	.panel-note
 	{
 		padding: 0 18px;
+	}
+
+	#solax-schedule .tariff-time-grid, .solax-schedule-toggle
+	{
+		padding-inline: 18px;
+	}
+
+	#solax-schedule .save-bar
+	{
+		margin-inline: 18px;
 	}
 
 	.zone-state

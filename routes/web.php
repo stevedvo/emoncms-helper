@@ -6,6 +6,7 @@
 	use App\Http\Controllers\LogBrowserController;
 	use App\Http\Controllers\HiveDataController;
 	use App\Http\Controllers\BatteryController;
+	use App\Http\Controllers\SolaXScheduleAutomationController;
 
 	/*
 	|--------------------------------------------------------------------------
@@ -30,11 +31,13 @@
 		Route::redirect('/home', '/');
 		Route::get('/dashboard/feeds', [DashboardController::class, 'feeds'])->name('dashboard.feeds');
 		Route::get('/battery', [BatteryController::class, 'show'])->name('battery');
+		Route::post('/battery/schedule/pair', [SolaXScheduleAutomationController::class, 'pair'])->name('battery.schedule.pair');
 		Route::put('/battery/charging-windows/{window}', [BatteryController::class, 'updateWindow'])->where('window', '[12]')->name('battery.charging-windows.update');
 		Route::get('/settings', [SettingsController::class, 'index'])->name('settings');
 		Route::get('/settings/hive', [HiveDataController::class, 'show'])->name('settings.hive');
 		Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
 		Route::put('/settings/tariff', [SettingsController::class, 'updateTariff'])->name('settings.tariff.update');
+		Route::put('/settings/solax-schedule', [SettingsController::class, 'updateSolaXSchedule'])->name('settings.solax-schedule.update');
 		Route::get('/logs/{type}', [LogBrowserController::class, 'index'])->whereIn('type', ['activity', 'api'])->name('logs.index');
 		Route::post('/logs/{type}/searches', [LogBrowserController::class, 'store'])->whereIn('type', ['activity', 'api'])->name('logs.searches.store');
 		Route::delete('/logs/{type}/searches/{search}', [LogBrowserController::class, 'destroy'])->whereIn('type', ['activity', 'api'])->whereNumber('search')->name('logs.searches.destroy');

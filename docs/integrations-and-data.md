@@ -15,13 +15,22 @@ The signed-in **Battery** page reads the latest telemetry for one residential in
 
 ### SolaX Cloud charging windows on the X1-Hybrid G3
 
-The local Chrome extension connects the **Battery** page at `http://emoncms-helper.localhost/battery` to the SolaX Cloud **Work Mode** popup. It uses Chrome's existing SolaX sign-in and the configured inverter serial. Extension messages transfer the six schedule values and the serial between the two pages. The extension has no credential storage and uses the popup's own controls.
+The local Chrome extension connects the **Battery** page at `http://emoncms-helper.localhost/battery` to the SolaX Cloud **Work Mode** popup. It uses Chrome's existing SolaX sign-in and the configured inverter serial. The extension uses the popup's own controls. For automation, Chrome stores a token scoped to the local app's schedule endpoints.
 
 1. Open `chrome://extensions` in Chrome, enable **Developer mode**, and choose **Load unpacked**. Select the repository folder [browser-extension/solax-schedules](../browser-extension/solax-schedules).
 2. In the same Chrome profile, open SolaX Cloud and go to your inverter’s **Manage → Remote Settings → Work Mode**. Reopen an existing popup after loading the extension.
 3. Reload **Battery**, then select **Read windows**. Edit the start time, end time, or charge limit, then select **Save window 1** or **Save window 2**. The extension checks the current settings before writing and refreshes the SolaX popup to verify the saved values.
 
-The browser helper is for manual edits while the Work Mode popup is open in **Force Time Use** mode. Save each window separately. The helper sends each changed field once and retries readback if the inverter is slow or the save response is inconclusive. If readback shows a value different from the request, the app displays the value SolaX reported. To pick up an extension update, reload it in `chrome://extensions`, reopen Work Mode, and refresh **Battery**. [Chrome extension loading instructions](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
+Keep Work Mode open in **Force Time Use** mode. For manual edits, save each window separately. The helper sends each changed field once and retries readback if the inverter is slow or the save response is inconclusive. If readback shows a value different from the request, the app displays the value SolaX reported. To pick up an extension update, reload it in `chrome://extensions`, reopen Work Mode, and refresh **Battery**. [Chrome extension loading instructions](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
+
+#### Automatic Window 1 switching
+
+1. Apply database migrations and keep the [Laravel scheduler](configuration-and-operation.md#scheduled-commands) running. Failure alerts use the application's existing mail transport and `APP_ADMIN_EMAIL`.
+2. Set Window 2 to **22:00–00:00** once. On **Battery**, select **Connect Chrome for automation**.
+3. Open **Settings → SolaX charging schedule**. Enable automatic switching and save. The 10:00 run defaults to **13:00–16:00**, and the 17:00 run defaults to **04:00–07:00**. Both switches use UK local time. Edit the four charge times here.
+4. Keep the computer awake, Chrome running and the signed-in Work Mode popup open. You can close the Battery page.
+
+Chrome checks for work about once a minute. The app offers five attempts at five-minute intervals and emails the administrator if the requested times cannot be verified. Only Window 1's start and end times are written. A retry reads the live settings first and saves only the times that still differ.
 
 ### Local Modbus charging windows on the X1-Hybrid G3
 
