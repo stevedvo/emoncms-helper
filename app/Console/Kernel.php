@@ -12,7 +12,7 @@
 		protected function schedule(Schedule $schedule) : void
 		{
 			$schedule->command("nibe:priorityHeartbeat")->everyTenSeconds();
-			$schedule->command("nibe:getData")->everyMinute();
+			$schedule->command("nibe:getData")->everyMinute()->withoutOverlapping();
 			$schedule->command("ha:adjustHiveThermostat")->everyMinute();
 			$schedule->command('solax:schedule-tick')->everyMinute();
 			$schedule->command("emon:sync")->everyThirtyMinutes();
