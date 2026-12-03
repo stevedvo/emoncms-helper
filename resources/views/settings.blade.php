@@ -32,6 +32,7 @@
 				<a href="#{{ Str::slug($group) }}">{{ $group }}<span>{{ count($definitions) }}</span></a>
 			@endforeach
 			<a href="#tariff-periods">Tariff periods<span>Cosy &amp; offers</span></a>
+			<a href="#solax-schedule">SolaX charging schedule</a>
 			<a href="{{ route('settings.hive') }}">Hive feedback<span>Latest payload</span></a>
 			<p>Credentials and connection details stay in your environment configuration.</p>
 		</nav>
@@ -97,6 +98,7 @@
 		</form>
 	</div>
 	@include('settings.tariff-periods')
+	@include('settings.solax-schedule')
 @endsection
 @push('scripts')
 	<script src="{{ asset('js/control-panel.js') }}" defer></script>

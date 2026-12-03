@@ -4,6 +4,42 @@
 
 Source entry points: [NIBE](../app/Http/Controllers/NibeController.php), [Emoncms](../app/Http/Controllers/EmonController.php), [weather](../app/Http/Controllers/WeatherController.php), [Octopus](../app/Http/Controllers/OctopusController.php), [Home Assistant](../app/Http/Controllers/HomeAssistantController.php), and [HTTP wrapper](../app/APIs/API.php).
 
+## SolaX Cloud
+
+The signed-in **Battery** page reads the latest telemetry for one residential inverter and its battery from the European SolaX Developer API. It shows state of charge, measured battery power, battery temperature, voltage and inverter readings where SolaX supplies them. Each device shows its own report time in UK time. Opening or refreshing the page checks for data, with responses cached for one minute. This integration uses read access in SolaX Cloud.
+
+1. Create a dedicated application in the [SolaX Developer Portal](https://developer.solaxcloud.com/home) and authorize **Data Monitoring Service** (`API_Telemetry_V2`) for your installation. A separate application avoids sharing an access token with Predbat or another integration.
+2. Copy the application's Client ID and Client Secret from its **Authorization** tab into `SOLAX_CLIENT_ID` and `SOLAX_CLIENT_SECRET` in the app's local `.env` file.
+3. Set `SOLAX_INVERTER_SERIAL` to the inverter's device serial shown in SolaX Cloud. If SolaX assigns the battery its own serial number, set `SOLAX_BATTERY_SERIAL` as well. With that setting blank, the app requests battery readings through the inverter serial.
+4. Open **Battery** in the control panel. If Laravel's configuration is cached, rebuild it with `php artisan config:cache` after editing `.env`.
+
+### SolaX Cloud charging windows on the X1-Hybrid G3
+
+The local Chrome extension connects the **Battery** page at `http://emoncms-helper.localhost/battery` to the SolaX Cloud **Work Mode** popup. It uses Chrome's existing SolaX sign-in and the configured inverter serial. The extension uses the popup's own controls. For automation, Chrome stores a token scoped to the local app's schedule endpoints.
+
+1. Open `chrome://extensions` in Chrome, enable **Developer mode**, and choose **Load unpacked**. Select the repository folder [browser-extension/solax-schedules](../browser-extension/solax-schedules).
+2. In the same Chrome profile, open SolaX Cloud and go to your inverter’s **Manage → Remote Settings → Work Mode**. Reopen an existing popup after loading the extension.
+3. Reload **Battery**, then select **Read windows**. Edit the start time, end time, or charge limit, then select **Save window 1** or **Save window 2**. The extension checks the current settings before writing and refreshes the SolaX popup to verify the saved values.
+
+Keep Work Mode open in **Force Time Use** mode. For manual edits, save each window separately. The helper sends each changed field once and retries readback if the inverter is slow or the save response is inconclusive. If readback shows a value different from the request, the app displays the value SolaX reported. To pick up an extension update, reload it in `chrome://extensions`, reopen Work Mode, and refresh **Battery**. [Chrome extension loading instructions](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
+
+#### Automatic Window 1 switching
+
+1. Apply database migrations and keep the [Laravel scheduler](configuration-and-operation.md#scheduled-commands) running. Failure alerts use the application's existing mail transport and `APP_ADMIN_EMAIL`.
+2. Set Window 2 to **22:00–00:00** once. On **Battery**, select **Connect Chrome for automation**.
+3. Open **Settings → SolaX charging schedule**. Enable automatic switching and save. The 10:00 run defaults to **13:00–16:00**, and the 17:00 run defaults to **04:00–07:00**. Both switches use UK local time. Edit the four charge times here.
+4. Keep the computer awake, Chrome running and the signed-in Work Mode popup open. You can close the Battery page.
+
+Chrome checks for work about once a minute. The app offers five attempts at five-minute intervals and emails the administrator if the requested times cannot be verified. Only Window 1's start and end times are written. A retry reads the live settings first and saves only the times that still differ.
+
+### Local Modbus charging windows on the X1-Hybrid G3
+
+The **Charging windows** editor uses local Modbus TCP to read and save the start time, end time and charge max capacity separately for each Force Time Use window. Set `SOLAX_MODBUS_HOST` to the inverter's local Ethernet address or a compatible Modbus TCP gateway. The defaults for `SOLAX_MODBUS_PORT` and `SOLAX_MODBUS_UNIT` are `502` and `1`. The app uses `SOLAX_INVERTER_SERIAL` to match the local device before accessing the schedule.
+
+For a wired inverter, check **Settings → Ethernet** on the inverter or look for its Ethernet device in the router's connected-devices list. For a Wi-Fi connection, check the logger model and firmware against SolaX's compatibility list. [X1-Hybrid G3 manual](https://lk.solaxpower.com/uploads/file/x1-hybrid-g3-user-manual-en.pdf#page=28) · [SolaX Modbus TCP compatibility](https://kb.solaxpower.com/solution/detail/ff8080818407e2a701840a22dec20032)
+
+The displayed times use the inverter's clock and each capacity is an integer from 5 to 100%. Save the window you edited. The app checks for intervening changes, writes the changed values and reads them back before reporting success. The schedule follows the inverter's existing work mode and grid-charge permissions.
+
 ## NIBE / myUplink
 
 `NibeAPI` reads configuration and existing `settings` rows for `nibe_token_current` and `nibe_token_expiry`. Both rows must exist before its constructor succeeds. If the stored expiry is in the past, it requests a token using `client_credentials`, the configured client ID/secret, and scope `READSYSTEM WRITESYSTEM`, then updates the two rows. Refresh-token handling is commented out; `systemId` is loaded but device requests use `deviceId`.

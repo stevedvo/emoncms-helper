@@ -1,6 +1,7 @@
 <?php
 	use App\Http\Controllers\WeatherController;
 	use App\Http\Controllers\HiveDataController;
+	use App\Http\Controllers\SolaXScheduleAutomationController;
 	use Illuminate\Http\Request;
 	use Illuminate\Support\Facades\Route;
 
@@ -22,3 +23,5 @@
 
 	Route::post("/weather_data", [WeatherController::class, "receiveWeatherData"]);
 	Route::post('/hive_data', [HiveDataController::class, 'receive'])->name('hive-data.receive');
+	Route::post('/solax-schedule/claim', [SolaXScheduleAutomationController::class, 'claim']);
+	Route::post('/solax-schedule/result', [SolaXScheduleAutomationController::class, 'result']);
