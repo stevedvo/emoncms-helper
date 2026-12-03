@@ -2,6 +2,7 @@
 	namespace Tests\Feature;
 
 	use App\Mail\SolaXScheduleFailed;
+	use App\Models\ActivityLog;
 	use App\Models\SolaXScheduleRun;
 	use App\Models\User;
 	use App\Services\SolaXScheduleAutomation;
@@ -65,11 +66,16 @@
 				$this->postJson('/api/solax-schedule/claim', [], $headers)->assertNoContent();
 				$result = ['id' => $run['id'], 'attempt' => 1, 'startTime' => $start, 'endTime' => $end];
 				$this->postJson('/api/solax-schedule/result', $result, $headers)->assertNoContent();
+				$this->postJson('/api/solax-schedule/result', $result, $headers)->assertNoContent();
 				$this->assertDatabaseHas('solax_schedule_runs', ['id' => $run['id'], 'status' => 'succeeded']);
 			}
 
 			$this->artisan('solax:schedule-tick')->assertSuccessful();
 			Mail::assertNothingSent();
+			$logs = ActivityLog::where('controller', SolaXScheduleAutomation::class)->orderBy('id')->get();
+			$this->assertSame(['claim', 'recordResult', 'claim', 'recordResult'], $logs->pluck('method')->all());
+			$this->assertSame(['info', 'info', 'info', 'info'], $logs->pluck('level')->all());
+			$this->assertSame('SolaX Window 1 switch scheduled for 1 Jul 2026 17:00 BST (04:15–07:10). Attempt 1 of 5 verified both charge times in SolaX Cloud.', $logs->last()->message);
 		}
 
 		public function test_five_attempts_use_five_minute_slots_and_email_once() : void
@@ -99,6 +105,11 @@
 			$this->assertNull($automation->claim());
 			Mail::assertSentCount(1);
 			Mail::assertSent(SolaXScheduleFailed::class, fn($mail) => $mail->hasTo('owner@example.test') && $mail->reason === 'End time was not confirmed.');
+			$logs = ActivityLog::where('controller', SolaXScheduleAutomation::class)->orderBy('id')->get();
+			$this->assertSame(['info', 'warning', 'info', 'warning', 'info', 'warning', 'info', 'warning', 'info', 'error', 'info'], $logs->pluck('level')->all());
+			$this->assertStringContainsString('End time was not confirmed. Next attempt due at 10:05 GMT.', $logs[1]->message);
+			$this->assertStringContainsString('Final attempt 5 of 5 failed. End time was not confirmed.', $logs[9]->message);
+			$this->assertStringContainsString('Failure email sent to the administrator.', $logs[10]->message);
 		}
 
 		public function test_missing_chrome_still_triggers_an_alert_and_never_replays_stale_work() : void
@@ -115,6 +126,25 @@
 			$this->assertNull($automation->claim());
 			$this->assertSame('failed', SolaXScheduleRun::sole()->status);
 			Mail::assertSent(SolaXScheduleFailed::class, fn($mail) => $mail->startTime === '04:15' && str_contains($mail->reason, 'Chrome'));
+			$automation->tick();
+			$log = ActivityLog::where('controller', SolaXScheduleAutomation::class)->where('level', 'error')->sole();
+			$this->assertStringContainsString('Retry window ended without verifying both charge times. Chrome did not claim any attempts.', $log->message);
+		}
+
+		public function test_unreported_attempts_are_logged_when_retried_or_expired() : void
+		{
+			$automation = app(SolaXScheduleAutomation::class);
+			$automation->saveSettings(self::SETTINGS);
+			$this->at('2026-12-02 17:00 UTC');
+			$automation->claim();
+			$this->at('2026-12-02 17:05 UTC');
+			$automation->claim();
+			$this->at('2026-12-02 17:25 UTC');
+			$automation->tick();
+			$logs = ActivityLog::where('controller', SolaXScheduleAutomation::class)->orderBy('id')->get();
+			$this->assertSame(['info', 'warning', 'info', 'error', 'info'], $logs->pluck('level')->all());
+			$this->assertStringContainsString('Attempt 1 of 5 returned no result from Chrome.', $logs[1]->message);
+			$this->assertStringContainsString('Chrome did not return a result for attempt 2 of 5.', $logs[3]->message);
 		}
 
 		public function test_retry_can_finish_a_partially_applied_update_and_disabling_cancels_pending_work() : void

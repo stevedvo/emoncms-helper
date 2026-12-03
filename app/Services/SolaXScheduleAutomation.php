@@ -2,6 +2,7 @@
 	namespace App\Services;
 
 	use App\Mail\SolaXScheduleFailed;
+	use App\Models\ActivityLog;
 	use App\Models\Setting;
 	use App\Models\SolaXScheduleRun;
 	use Carbon\CarbonImmutable;
@@ -88,11 +89,13 @@
 				if ($run->awaiting_result)
 				{
 					$run->last_error = 'Chrome stopped reporting before it could verify the settings.';
+					$this->logRun($run, 'claim', 'warning', 'Attempt '.$run->attempt.' of '.self::ATTEMPTS.' returned no result from Chrome.');
 				}
 
 				$run->attempt = $attempt;
 				$run->awaiting_result = true;
 				$run->save();
+				$this->logRun($run, 'claim', 'info', 'Attempt '.$attempt.' of '.self::ATTEMPTS.' started.');
 
 				return
 				[
@@ -123,6 +126,7 @@
 				{
 					$run->status = 'succeeded';
 					$run->last_error = null;
+					$this->logRun($run, 'recordResult', 'info', 'Attempt '.$attempt.' of '.self::ATTEMPTS.' verified both charge times in SolaX Cloud.');
 				}
 				else
 				{
@@ -131,6 +135,12 @@
 					if ($attempt === self::ATTEMPTS)
 					{
 						$run->status = 'failed';
+						$this->logRun($run, 'recordResult', 'error', 'Final attempt '.$attempt.' of '.self::ATTEMPTS.' failed. '.$run->last_error);
+					}
+					else
+					{
+						$retryAt = CarbonImmutable::createFromTimestamp($run->scheduled_at + $attempt * self::RETRY_SECONDS, self::TIMEZONE)->format('H:i T');
+						$this->logRun($run, 'recordResult', 'warning', 'Attempt '.$attempt.' of '.self::ATTEMPTS.' failed. '.$run->last_error.' Next attempt due at '.$retryAt.'.');
 					}
 				}
 
@@ -144,7 +154,7 @@
 			// Register the run independently of Chrome so missed opportunities can trigger the alert.
 			$this->dueRun($now);
 
-			SolaXScheduleRun::where('status', 'pending')->where('scheduled_at', '<=', $now->timestamp - self::RUN_SECONDS)->update(['status' => 'failed']);
+			$this->expireRuns($now);
 
 			$failures = SolaXScheduleRun::where('status', 'failed')->whereNull('notified_at')->pluck('id');
 
@@ -159,10 +169,20 @@
 						if ($run->notified_at === null)
 						{
 							$reason = $run->last_error ?? 'Chrome did not return a usable result. Check that Chrome and the signed-in SolaX Work Mode window are open.';
-							$scheduledAt = CarbonImmutable::createFromTimestamp($run->scheduled_at, self::TIMEZONE)->format('j M Y H:i T');
-							Mail::to(config('app.admin_email'))->send(new SolaXScheduleFailed($scheduledAt, $run->start_time, $run->end_time, $reason));
+							try
+							{
+								Mail::to(config('app.admin_email'))->send(new SolaXScheduleFailed($this->scheduledLabel($run), $run->start_time, $run->end_time, $reason));
+							}
+							catch (Throwable $e)
+							{
+								report($e);
+								$this->logRun($run, 'tick', 'warning', 'Could not send the failure email. The scheduler will retry.');
+								return;
+							}
+
 							$run->notified_at = $now->utc();
 							$run->save();
+							$this->logRun($run, 'tick', 'info', 'Failure email sent to the administrator.');
 						}
 					});
 				}
@@ -170,6 +190,36 @@
 				{
 					report($e);
 				}
+			}
+		}
+
+		private function expireRuns(CarbonImmutable $now) : void
+		{
+			$expired = SolaXScheduleRun::where('status', 'pending')->where('scheduled_at', '<=', $now->timestamp - self::RUN_SECONDS)->pluck('id');
+
+			foreach ($expired as $id)
+			{
+				DB::transaction(function() use ($id)
+				{
+					$run = SolaXScheduleRun::lockForUpdate()->find($id);
+
+					if ($run->status !== 'pending')
+					{
+						return;
+					}
+
+					$run->status = 'failed';
+					$run->save();
+
+					$reason = match (true)
+					{
+						$run->attempt === 0   => 'Chrome did not claim any attempts.',
+						$run->awaiting_result => 'Chrome did not return a result for attempt '.$run->attempt.' of '.self::ATTEMPTS.'.',
+						default               => $run->last_error,
+					};
+
+					$this->logRun($run, 'expireRuns', 'error', 'Retry window ended without verifying both charge times. '.$reason);
+				});
 			}
 		}
 
@@ -201,5 +251,21 @@
 		private function serial() : string
 		{
 			return strtoupper(trim((string)config('solax.inverterSerial')));
+		}
+
+		private function logRun(SolaXScheduleRun $run, string $method, string $level, string $message) : void
+		{
+			ActivityLog::create(
+			[
+				'controller' => self::class,
+				'method'     => $method,
+				'level'      => $level,
+				'message'    => 'SolaX Window 1 switch scheduled for '.$this->scheduledLabel($run).' ('.$run->start_time.'–'.$run->end_time.'). '.$message,
+			]);
+		}
+
+		private function scheduledLabel(SolaXScheduleRun $run) : string
+		{
+			return CarbonImmutable::createFromTimestamp($run->scheduled_at, self::TIMEZONE)->format('j M Y H:i T');
 		}
 	}
