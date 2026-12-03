@@ -31,6 +31,7 @@
 			config()->set('weather.useForecast', false);
 			$this->at('2026-10-24 10:00');
 			$api = Mockery::mock(NibeAPI::class);
+			$api->shouldReceive('isReadOnly')->andReturn(false)->byDefault();
 			$api->shouldReceive('setParameterData')->andReturnUsing(function(array $parameters)
 			{
 				$this->patches[] = $parameters;
@@ -39,6 +40,8 @@
 				{
 					throw new RuntimeException('Simulated controller failure.');
 				}
+
+				return true;
 			});
 			$this->control = new HotWaterControl($api);
 			$this->api = $api;
@@ -48,6 +51,23 @@
 		{
 			CarbonImmutable::setTestNow();
 			parent::tearDown();
+		}
+
+		public function test_collect_data_only_suspends_pending_recharge_and_reassesses_when_resumed() : void
+		{
+			$this->api->shouldReceive('isReadOnly')->andReturn(false, true, false);
+			$this->poll(30, 32);
+			$this->assertNotNull($this->state()['request']);
+			$this->at('2026-10-24 10:05');
+			$this->poll(30, 44);
+			$this->assertSame([[47041 => 1]], $this->patches);
+			$this->assertNull($this->state()['request']);
+			$this->assertSame('Hot water control paused by Collect Data Only.', $this->state()['reason']);
+
+			$this->at('2026-10-24 10:10');
+			$this->poll(30, 44);
+			$this->assertSame([[47041 => 1], [47041 => 0]], $this->patches);
+			$this->assertNull($this->state()['request']);
 		}
 
 		#[DataProvider('startWindows')]

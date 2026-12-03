@@ -40,6 +40,27 @@
 					'reason'          => null,
 				];
 
+				// Pause the recharge lifecycle so a skipped write cannot advance it.
+				if ($this->nibe->isReadOnly())
+				{
+					$reason = 'Hot water control paused by Collect Data Only.';
+
+					if ($this->state['managed'] && $this->state['reason'] !== $reason)
+					{
+						// Resume from controller readback, without retrying a request from before the pause.
+						$this->state['mode'] = null;
+						$this->state['confirmedAt'] = 0;
+						$this->state['pendingMode'] = null;
+						$this->state['request'] = null;
+						$this->state['retryAfter'] = 0;
+						unset($this->state['eveningHeatingHoldUntil']);
+						$this->note($reason);
+						$this->save();
+					}
+
+					return;
+				}
+
 				$now = ($now ?? CarbonImmutable::now())->setTimezone('Europe/London');
 				$this->state['lastEvaluatedAt'] = $now->getTimestamp();
 

@@ -269,16 +269,13 @@
 						static::syncRoomTemperatureForecastWithEmon();
 					}
 
-					if (true)
+					if (HotWaterControl::handlesControl())
 					{
-						if (HotWaterControl::handlesControl())
-						{
-							(new HotWaterControl($nibe))->run($parameterData->all(), fn(CarbonImmutable $time, ?array $window = null) => static::hotWaterHeatingRequired($parameterData->all(), $time, $window), null, $polledAt);
-						}
-						else
-						{
-							static::checkHotWaterRequirement($parameterData->firstWhere('parameterId', 40014));
-						}
+						(new HotWaterControl($nibe))->run($parameterData->all(), fn(CarbonImmutable $time, ?array $window = null) => static::hotWaterHeatingRequired($parameterData->all(), $time, $window), null, $polledAt);
+					}
+					else
+					{
+						static::checkHotWaterRequirement($parameterData->firstWhere('parameterId', 40014));
 					}
 				}
 			}
@@ -1900,7 +1897,10 @@
 				if ($hotWaterChargingValue < 33.0 && $now->format('H:i') >= '09:30' && $now->format('H:i') <= '14:00' && $hotWaterSet === false)
 				{
 					// Set comfort mode to "normal"
-					$nibe->setParameterData([$comfortModeParamId => static::$hotWaterComfortModes['normal']]);
+					if (!$nibe->setParameterData([$comfortModeParamId => static::$hotWaterComfortModes['normal']]))
+					{
+						return;
+					}
 
 					// Mark as set so we don't keep re-applying it today
 					Setting::updateOrCreate(['key' => 'hotWaterSet'], ['value' => 'true']);
@@ -1918,7 +1918,10 @@
 				if ($now->format('H:i') > '18:00' && $hotWaterSet === true)
 				{
 					// Set comfort mode back to "economy"
-					$nibe->setParameterData([$comfortModeParamId => static::$hotWaterComfortModes['economy']]);
+					if (!$nibe->setParameterData([$comfortModeParamId => static::$hotWaterComfortModes['economy']]))
+					{
+						return;
+					}
 
 					// Clear flag ready for the next day
 					Setting::updateOrCreate(['key' => 'hotWaterSet'], ['value' => 'false']);

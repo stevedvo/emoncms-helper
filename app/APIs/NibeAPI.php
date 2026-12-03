@@ -5,8 +5,10 @@
 	use Throwable;
 	use JsonException;
 	use UnexpectedValueException;
+	use App\Models\ActivityLog;
 	use App\Models\NibeParameter;
 	use App\Models\Setting;
+	use App\Services\ControlSettings;
 	use Carbon\CarbonImmutable;
 	use Illuminate\Database\Eloquent\Collection;
 	use Illuminate\Support\Facades\Log;
@@ -22,6 +24,7 @@
 		private ?Setting $nibeTokenRefresh;
 		private ?string  $nibeTokenUrl;
 		private ?string  $nibeFunctionUrl;
+		private bool     $readOnly;
 
 		public function __construct()
 		{
@@ -36,6 +39,7 @@
 			// $this->nibeTokenRefresh = $settings->where("key", "nibe_token_refresh")->first();
 			$this->nibeTokenUrl     = config("nibe.tokenUrl");
 			$this->nibeFunctionUrl  = config("nibe.functionUrl");
+			$this->readOnly         = ControlSettings::get('nibe.collectDataOnly');
 
 			if (is_null($this->nibeTokenCurrent) || is_null($this->nibeTokenExpiry)/* || is_null($this->nibeTokenRefresh)*/)
 			{
@@ -129,8 +133,27 @@
 			return $points;
 		}
 
-		public function setParameterData(array $parameterData) : void
+		public function isReadOnly() : bool
 		{
+			return $this->readOnly;
+		}
+
+		// False means the write was skipped. Unacknowledged writes still throw.
+		public function setParameterData(array $parameterData) : bool
+		{
+			if ($this->readOnly)
+			{
+				ActivityLog::create(
+				[
+					'controller' => __CLASS__,
+					'method'     => __FUNCTION__,
+					'level'      => 'info',
+					'message'    => 'Collect Data Only active. Skipped NIBE parameter changes: '.json_encode($parameterData),
+				]);
+
+				return false;
+			}
+
 			try
 			{
 				$url = $this->nibeFunctionUrl."/devices/".$this->nibeDeviceId."/points";
@@ -156,6 +179,8 @@
 				{
 					throw new Exception("Error(s) with request: ".implode("; ", $errors));
 				}
+
+				return true;
 			}
 			catch (Throwable $e)
 			{

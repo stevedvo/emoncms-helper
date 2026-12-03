@@ -6,7 +6,9 @@
 	use App\Models\ActivityLog;
 	use App\Models\ApiLog;
 	use App\Models\NibeFeedItem;
+	use App\Models\NibeParameter;
 	use App\Models\Setting;
+	use App\Services\RadiatorHeatDemand;
 	use Carbon\CarbonImmutable;
 	use GuzzleHttp\Client;
 	use GuzzleHttp\Exception\ConnectException;
@@ -262,6 +264,51 @@
 			return ['new direct control' => [true, 47041], 'original schedule control' => [false, 47655]];
 		}
 
+		#[DataProvider('hotWaterControlPaths')]
+		public function test_collect_data_only_keeps_emon_exports_and_radiator_demand_without_nibe_writes(bool $appManaged, int $hotWaterParameter) : void
+		{
+			$now = CarbonImmutable::parse('2026-10-23 09:00:00 UTC');
+			CarbonImmutable::setTestNow($now);
+			config()->set('nibe.dmOverride', true);
+			config()->set('nibe.hotWaterControl', $appManaged);
+			config()->set('emon.emonHpLocalEndpoint', 'https://local-emon.example.test');
+			config()->set('emon.emonCmsEndpoint', 'https://remote-emon.example.test');
+			Setting::create(['key' => 'agile_schedule', 'value' => '{"cheapest_6_hours":[]}']);
+			$setting = Setting::create(['key' => 'control.nibe.collectDataOnly', 'value' => 'true']);
+			NibeParameter::insert(['parameterId' => 43009, 'title' => 'calculated flow temp.']);
+			$points = [];
+			foreach ([40004 => 9, 40014 => 32, 40067 => 9, 40071 => 34, 40940 => -180, 43009 => 30, 47007 => 1, 47011 => 0, 47015 => 10, 49994 => 30, 44270 => 18, 48739 => 0] as $id => $value)
+			{
+				$points[] = ['parameterId' => $id, 'timestamp' => $now->toIso8601String(), 'value' => $value];
+			}
+
+			$this->responses->append(new Response(200, [], json_encode($points)), new Response(200, [], '{"success":true}'), new Response(200, [], '{"success":true}'));
+			CollectDataOnlyTestController::getNibeData();
+			$this->assertSame(['GET', 'POST', 'POST'], array_map(fn($entry) => $entry['request']->getMethod(), $this->requests));
+			$this->assertSame('local-emon.example.test', $this->requests[1]['request']->getUri()->getHost());
+			$this->assertSame('remote-emon.example.test', $this->requests[2]['request']->getUri()->getHost());
+			$this->assertSame('success', NibeFeedItem::where('parameterId', 43009)->sole()->syncStatus);
+			$this->assertTrue(RadiatorHeatDemand::current());
+			$skipped = ActivityLog::where('controller', NibeAPI::class)->where('method', 'setParameterData')->orderBy('id')->pluck('message');
+			$this->assertCount($appManaged ? 1 : 2, $skipped);
+			$this->assertStringContainsString('47011', $skipped[0]);
+
+			if (!$appManaged)
+			{
+				$this->assertStringContainsString((string)$hotWaterParameter, $skipped[1]);
+			}
+
+			$this->assertFalse(Setting::whereIn('key', ['hotWaterControl', 'hotWaterSet'])->exists());
+			$this->assertSame([], ActivityLog::where('level', 'error')->pluck('message')->all());
+
+			$setting->update(['value' => 'false']);
+			$this->responses->append(new Response(200, [], json_encode($points)), new Response(200, [], '{"47011":"modified"}'), new Response(200, [], json_encode([$hotWaterParameter => 'modified'])));
+			CollectDataOnlyTestController::getNibeData();
+			$this->assertSame(['GET', 'PATCH', 'PATCH'], array_map(fn($entry) => $entry['request']->getMethod(), array_slice($this->requests, 3)));
+			$this->assertSame([$hotWaterParameter => $appManaged ? 1 : '1'], json_decode((string)$this->requests[5]['request']->getBody(), true));
+			$this->assertSame([], ActivityLog::where('level', 'error')->pluck('message')->all());
+		}
+
 		public function test_live_poll_with_unchanged_priority_and_charging_can_request_hot_water() : void
 		{
 			CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-10-23 09:00:00 UTC'));
@@ -311,5 +358,13 @@
 				'invalid second point' => [200, '[{"parameterId":40004,"timestamp":"2026-10-23T12:00:00Z","value":12},null]', 'invalid point at index 1'],
 				'unexpected redirect' => [302, 'private-response-secret', 'unexpected status'],
 			];
+		}
+	}
+
+	class CollectDataOnlyTestController extends NibeController
+	{
+		protected static function getRoomTemperature(string $feedName, bool $updateSettings = true) : ?float
+		{
+			return $feedName === 'Rad_temperature' ? 20.5 : 22.0;
 		}
 	}

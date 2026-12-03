@@ -15,6 +15,7 @@
 	];
 
 	return [
+		'nibe.collectDataOnly'                => $toggle('Heating', 'Collect Data Only', false, 'Pause app commands to the heat pump. Data collection, local and remote Emon syncing, heating calculations and Hive control continue. Set a suitable heating offset and restore the hot-water schedules manually on the heat pump.'),
 		'nibe.hotWaterControl'                => $toggle('Hot water', 'App-managed hot water', false, 'Enable direct economy/standard control. Disable both hot water schedules on the ASHP first and leave its base mode on economy. Turning this off finishes any active recharge and restores economy before returning to the original routine; restore the original controller schedules manually.'),
 		'nibe.hotWaterOvernightTemperature'   => $number('Hot water', 'Overnight recharge below', 37, 15, 55, '°C', 'Start once below this charging temperature during the overnight window (default 22:00–07:00). If the evening Cosy window is needed for heating or demand is unknown, wait until it ends. A completed overnight recharge is not repeated.'),
 		'nibe.hotWaterAfternoonTemperature'   => $number('Hot water', 'Afternoon recharge below', 33, 15, 55, '°C', 'Monday–Saturday threshold for daytime starts and repeat top-ups. The latest pre-peak start is peak start minus the recharge duration allowance. Later normal recharges wait for the overnight window and any evening heating reservation.'),
