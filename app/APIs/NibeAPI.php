@@ -15,6 +15,9 @@
 
 	class NibeAPI
 	{
+		private const CONNECT_TIMEOUT_SECONDS = 10;
+		private const REQUEST_TIMEOUT_SECONDS = 60;
+
 		private ?string  $nibeClientId;
 		private ?string  $nibeClientSecret;
 		private ?string  $nibeSystemId;
@@ -63,7 +66,7 @@
 						throw new Exception("Cannot renew NIBE access token: invalid Client ID/Secret");
 					}
 
-					$response = API::post($this->nibeTokenUrl)->formData(
+					$response = API::post($this->nibeTokenUrl)->withTimeouts(self::CONNECT_TIMEOUT_SECONDS, self::REQUEST_TIMEOUT_SECONDS)->formData(
 					[
 						'grant_type'    => "client_credentials",
 						'client_id'     => $this->nibeClientId,
@@ -93,7 +96,7 @@
 		public function getParameterData() : array
 		{
 			$url = $this->nibeFunctionUrl."/devices/".$this->nibeDeviceId."/points";
-			$response = API::get($url)->headers(['Authorization' => "Bearer ".$this->nibeTokenCurrent->value])->send();
+			$response = API::get($url)->withTimeouts(self::CONNECT_TIMEOUT_SECONDS, self::REQUEST_TIMEOUT_SECONDS)->headers(['Authorization' => "Bearer ".$this->nibeTokenCurrent->value])->send();
 			$body = (string)$response->getBody();
 			$context = 'HTTP '.$response->getStatusCode().'; '.strlen($body).' bytes';
 
@@ -157,7 +160,7 @@
 			try
 			{
 				$url = $this->nibeFunctionUrl."/devices/".$this->nibeDeviceId."/points";
-				$response = API::patch($url)->headers(['Authorization' => "Bearer ".$this->nibeTokenCurrent->value])->json($parameterData)->send();
+				$response = API::patch($url)->withTimeouts(self::CONNECT_TIMEOUT_SECONDS, self::REQUEST_TIMEOUT_SECONDS)->headers(['Authorization' => "Bearer ".$this->nibeTokenCurrent->value])->json($parameterData)->send();
 
 				$responseBody = json_decode((string)$response->getBody(), true);
 

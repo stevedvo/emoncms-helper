@@ -2,6 +2,7 @@
 	namespace Tests\Feature;
 
 	use App\APIs\NibeAPI;
+	use App\Console\Commands\GetNibeData;
 	use App\Http\Controllers\NibeController;
 	use App\Models\ActivityLog;
 	use App\Models\ApiLog;
@@ -72,6 +73,8 @@
 			$this->assertSame('GET', $request->getMethod());
 			$this->assertSame('https://nibe.example.test/v2/devices/test-device/points', (string)$request->getUri());
 			$this->assertSame('Bearer fake-test-token', $request->getHeaderLine('Authorization'));
+			$this->assertSame(10, $this->requests[0]['options']['connect_timeout']);
+			$this->assertSame(60, $this->requests[0]['options']['timeout']);
 			$this->assertSame(1, ApiLog::count());
 			$this->assertSame(0, ActivityLog::count());
 		}
@@ -238,6 +241,24 @@
 			(new NibeAPI())->getParameterData();
 		}
 
+		public function test_timed_out_poll_logs_the_error_and_next_command_can_save_a_reading() : void
+		{
+			CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-10-23 12:01:00 UTC'));
+			NibeParameter::insert(['parameterId' => 49994, 'title' => 'priority']);
+			$this->responses->append(new ConnectException('NIBE request timed out', new Request('GET', 'https://nibe.example.test/v2/devices/test-device/points')));
+			$this->artisan('nibe:getData')->assertSuccessful();
+			$this->assertSame('NIBE request timed out', ActivityLog::where('method', 'getNibeData')->where('level', 'error')->sole()->message);
+			$this->assertSame(0, NibeFeedItem::count());
+			$this->assertCount(1, $this->requests);
+
+			CarbonImmutable::setTestNow(CarbonImmutable::now()->addMinute());
+			$this->responses->append(new Response(200, [], '[{"parameterId":49994,"timestamp":"2026-10-23T12:02:00Z","value":30}]'));
+			$this->artisan('nibe:getData')->assertSuccessful();
+			$this->assertSame(49994, NibeFeedItem::sole()->parameterId);
+			$this->assertCount(2, $this->requests);
+			$this->assertSame(2, ActivityLog::where('controller', GetNibeData::class)->where('message', 'Command End.')->count());
+		}
+
 		#[DataProvider('hotWaterControlPaths')]
 		public function test_poll_routes_hot_water_to_exactly_one_control_path(bool $enabled, int $parameter) : void
 		{
@@ -254,6 +275,8 @@
 			$this->assertCount(2, $this->requests);
 			$request = $this->requests[1]['request'];
 			$this->assertSame('PATCH', $request->getMethod());
+			$this->assertSame(10, $this->requests[1]['options']['connect_timeout']);
+			$this->assertSame(60, $this->requests[1]['options']['timeout']);
 			$this->assertSame([$parameter => $enabled ? 1 : '1'], json_decode((string)$request->getBody(), true));
 			$this->assertSame($enabled ? 'hotWaterControl' : 'hotWaterSet', Setting::where('key', $enabled ? 'hotWaterControl' : 'hotWaterSet')->sole()->key);
 			$this->assertSame(0, ActivityLog::where('level', 'error')->count());

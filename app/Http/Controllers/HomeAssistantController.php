@@ -16,7 +16,22 @@
 		{
 			try
 			{
-				if (!ControlSettings::get('nibe.heatRadZone'))
+				$heatRadZone = ControlSettings::get('nibe.heatRadZone');
+				$collectDataOnly = ControlSettings::get('nibe.collectDataOnly');
+				$priority = null;
+
+				if ($heatRadZone || $collectDataOnly)
+				{
+					$rawPriority = NibeFeedItem::where('parameterId', '49994')->latest('id')->value('rawValue');
+					$priority = $rawPriority === null ? null : (int)$rawPriority;
+				}
+
+				if ($collectDataOnly && $priority === 30)
+				{
+					$targetTemp = ControlSettings::get('hive.targetOnTemp');
+					$reason = 'Collect Data Only is on and NIBE priority is heating (30); targetTemp is '.$targetTemp.'degC';
+				}
+				elseif (!$heatRadZone)
 				{
 					$targetTemp = ControlSettings::get('hive.targetOffTemp');
 					RadiatorHeatDemand::record(false, null, true);
@@ -24,14 +39,11 @@
 				}
 				else
 				{
-					$latestPriorityNibeFeedItem = NibeFeedItem::where('parameterId', "49994")->orderBy('id', "desc")->first();
-
-					if (!($latestPriorityNibeFeedItem instanceof NibeFeedItem))
+					if ($priority === null)
 					{
 						throw new Exception("NibeFeedItem not found");
 					}
 
-					$priority = (int)$latestPriorityNibeFeedItem->rawValue;
 					$radiatorHeatRequired = $priority === 30 ? RadiatorHeatDemand::current() : null;
 					$targetTemp = ControlSettings::get('hive.targetOffTemp');
 
