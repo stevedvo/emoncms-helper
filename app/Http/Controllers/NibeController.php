@@ -1618,7 +1618,7 @@
 			ActivityLog::create(
 			[
 				'controller' => __CLASS__,
-				'method'     => 'dmOverride',
+				'method'     => __FUNCTION__,
 				'level'      => 'info',
 				'message'    => 'Space-heating DM range '.$htgMode.' ['.$lowerDm.', '.$upperDm.']. Current DM '.$degreeMinutes.'. Five-minute projection at zero offset '.$projectedDm.'. Decision: '.$decision.'.',
 			]);
