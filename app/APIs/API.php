@@ -82,6 +82,14 @@
 			return $this;
 		}
 
+		public function withTimeouts(int $connectSeconds, int $totalSeconds) : static
+		{
+			$this->setup['connect_timeout'] = $connectSeconds;
+			$this->setup['timeout'] = $totalSeconds;
+
+			return $this;
+		}
+
 		public function formData($array)
 		{
 			$this->formData = $array;

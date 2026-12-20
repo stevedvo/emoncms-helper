@@ -269,16 +269,13 @@
 						static::syncRoomTemperatureForecastWithEmon();
 					}
 
-					if (true)
+					if (HotWaterControl::handlesControl())
 					{
-						if (HotWaterControl::handlesControl())
-						{
-							(new HotWaterControl($nibe))->run($parameterData->all(), fn(CarbonImmutable $time, ?array $window = null) => static::hotWaterHeatingRequired($parameterData->all(), $time, $window), null, $polledAt);
-						}
-						else
-						{
-							static::checkHotWaterRequirement($parameterData->firstWhere('parameterId', 40014));
-						}
+						(new HotWaterControl($nibe))->run($parameterData->all(), fn(CarbonImmutable $time, ?array $window = null) => static::hotWaterHeatingRequired($parameterData->all(), $time, $window), null, $polledAt);
+					}
+					else
+					{
+						static::checkHotWaterRequirement($parameterData->firstWhere('parameterId', 40014));
 					}
 				}
 			}
@@ -473,23 +470,30 @@
 
 				$setting = Setting::updateOrCreate(["key" => "htgMode"], ["value" => $htgMode]);
 
-				$dmTarget = static::calculateTargetDm($priority, $htgMode, $outdoorTemp);
-
 				$calculatedFlowTemp = $htgMode == "cooling" ? $calculatedFlowTempCool : $calculatedFlowTempHtg;
+				$minutesToDm = ControlSettings::get('nibe.minutesToDm');
+				$offsetFactor = ControlSettings::get('nibe.offsetFactor');
+				$useDmRange = (int)$priority === 30 && in_array($htgMode, ['intermittent', 'on', 'boost'], true) && ControlSettings::get('nibe.useSpaceHeatingDmRanges');
 
-				// calculate what the difference should be between ext & calc flow so that we get DM to {$dmTarget} in {minutesToDm} mins
-				// each change of offset adjusts the calc flow by approx {offsetFactor}K so we divide by {offsetFactor} at the end and round down to integer
-				$offsetChange = round(($externalFlowTemp - (($dmTarget - $degreeMinutes) / ControlSettings::get('nibe.minutesToDm')) - $calculatedFlowTemp) / ControlSettings::get('nibe.offsetFactor'));
-
-				if ($offsetChange != 0)
+				if ($useDmRange)
 				{
-					ActivityLog::create(
-					[
-						'controller' => __CLASS__,
-						'method'     => __FUNCTION__,
-						'level'      => "info",
-						'message'    => '$offsetChange = round(('.$externalFlowTemp.' - (('.$dmTarget.' - '.$degreeMinutes.') / '.ControlSettings::get('nibe.minutesToDm').') - '.$calculatedFlowTemp.') / '.ControlSettings::get('nibe.offsetFactor').') = round('.($externalFlowTemp - (($dmTarget - $degreeMinutes) / ControlSettings::get('nibe.minutesToDm')) - $calculatedFlowTemp) / ControlSettings::get('nibe.offsetFactor').') = '.$offsetChange,
-					]);
+					$offsetChange = static::calculateDmRangeOffsetChange($htgMode, $degreeMinutes, $externalFlowTemp, $calculatedFlowTemp, $heatingOffsetCurrent, $minFlowLineTempCurrent, $minutesToDm, $offsetFactor);
+				}
+				else
+				{
+					$dmTarget = static::calculateTargetDm($priority, $htgMode, $outdoorTemp);
+					$offsetChange = round(($externalFlowTemp - (($dmTarget - $degreeMinutes) / $minutesToDm) - $calculatedFlowTemp) / $offsetFactor);
+
+					if ($offsetChange != 0)
+					{
+						ActivityLog::create(
+						[
+							'controller' => __CLASS__,
+							'method'     => __FUNCTION__,
+							'level'      => "info",
+							'message'    => '$offsetChange = round(('.$externalFlowTemp.' - (('.$dmTarget.' - '.$degreeMinutes.') / '.$minutesToDm.') - '.$calculatedFlowTemp.') / '.$offsetFactor.') = round('.($externalFlowTemp - (($dmTarget - $degreeMinutes) / $minutesToDm) - $calculatedFlowTemp) / $offsetFactor.') = '.$offsetChange,
+						]);
+					}
 				}
 
 				// if it's warm enough at the daytime peak for $htgMode to be "off" then set $minOffset to -3
@@ -544,17 +548,17 @@
 
 				if ($htgMode != "cooling")
 				{
-					if ($offsetChange == 0)
+					if ($offsetChange === null || $offsetChange == 0)
 					{
-						$heatingOffsetNew = min(max($heatingOffsetCurrent + $offsetChange, $minOffset), $maxOffset);
+						$preferredOffset = $offsetChange === null ? 0 : $heatingOffsetCurrent;
+						$heatingOffsetNew = min(max($preferredOffset, $minOffset), $maxOffset);
 
 						if ($heatingOffsetNew != $heatingOffsetCurrent)
 						{
 							$parameterData['47011'] = $heatingOffsetNew;
 						}
 					}
-
-					if ($offsetChange > 0)
+					elseif ($offsetChange > 0)
 					{
 						if ($htgMode == "intermittent" || ControlSettings::get('nibe.cheapMode') !== false)
 						{
@@ -1576,6 +1580,52 @@
 			return RoomTemperature::read($feed)['temperature'] ?? null;
 		}
 
+		// Null requests zero offset, subject to the existing offset limits.
+		private static function calculateDmRangeOffsetChange(string $htgMode, float $degreeMinutes, float $externalFlowTemp, float $calculatedFlowTemp, int $heatingOffset, float $minFlowLineTemp, int $minutesToDm, float $offsetFactor) : ?float
+		{
+			$lowerDm = -480;
+
+			$upperDm = match ($htgMode)
+			{
+				'boost' => -360,
+				'on'    => -180,
+				default => 30,
+			};
+
+			$zeroOffsetFlow = max($minFlowLineTemp, $calculatedFlowTemp - $heatingOffset * $offsetFactor);
+			// Guard each edge through the next five-minute check. Use the usual steering horizon to recover once outside it.
+			$lowerHorizon = $degreeMinutes < $lowerDm ? $minutesToDm : 5;
+			$upperHorizon = $degreeMinutes > $upperDm ? $minutesToDm : 5;
+			$maximumTargetFlow = $externalFlowTemp - ($lowerDm - $degreeMinutes) / $lowerHorizon;
+			$minimumTargetFlow = $externalFlowTemp - ($upperDm - $degreeMinutes) / $upperHorizon;
+
+			$offsetChange = null;
+			$decision = 'aim for zero offset';
+
+			if ($zeroOffsetFlow > $maximumTargetFlow)
+			{
+				$offsetChange = floor(($maximumTargetFlow - $calculatedFlowTemp) / $offsetFactor);
+				$decision = 'steer toward '.$lowerDm.' with offset change '.$offsetChange;
+			}
+			elseif ($zeroOffsetFlow < $minimumTargetFlow)
+			{
+				$offsetChange = ceil(($minimumTargetFlow - $calculatedFlowTemp) / $offsetFactor);
+				$decision = 'steer toward '.$upperDm.' with offset change '.$offsetChange;
+			}
+
+			$projectedDm = round($degreeMinutes + 5 * ($externalFlowTemp - $zeroOffsetFlow), 1);
+
+			ActivityLog::create(
+			[
+				'controller' => __CLASS__,
+				'method'     => __FUNCTION__,
+				'level'      => 'info',
+				'message'    => 'Space-heating DM range '.$htgMode.' ['.$lowerDm.', '.$upperDm.']. Current DM '.$degreeMinutes.'. Five-minute projection at zero offset '.$projectedDm.'. Decision: '.$decision.'.',
+			]);
+
+			return $offsetChange;
+		}
+
 		public static function calculateTargetDm(int $priority, string $htgMode, float $outdoorTemp) : int
 		{
 			if ($htgMode == "off")
@@ -1900,7 +1950,10 @@
 				if ($hotWaterChargingValue < 33.0 && $now->format('H:i') >= '09:30' && $now->format('H:i') <= '14:00' && $hotWaterSet === false)
 				{
 					// Set comfort mode to "normal"
-					$nibe->setParameterData([$comfortModeParamId => static::$hotWaterComfortModes['normal']]);
+					if (!$nibe->setParameterData([$comfortModeParamId => static::$hotWaterComfortModes['normal']]))
+					{
+						return;
+					}
 
 					// Mark as set so we don't keep re-applying it today
 					Setting::updateOrCreate(['key' => 'hotWaterSet'], ['value' => 'true']);
@@ -1918,7 +1971,10 @@
 				if ($now->format('H:i') > '18:00' && $hotWaterSet === true)
 				{
 					// Set comfort mode back to "economy"
-					$nibe->setParameterData([$comfortModeParamId => static::$hotWaterComfortModes['economy']]);
+					if (!$nibe->setParameterData([$comfortModeParamId => static::$hotWaterComfortModes['economy']]))
+					{
+						return;
+					}
 
 					// Clear flag ready for the next day
 					Setting::updateOrCreate(['key' => 'hotWaterSet'], ['value' => 'false']);

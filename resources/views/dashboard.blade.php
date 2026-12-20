@@ -17,7 +17,11 @@
 			<span class="banner-separator">/</span>
 			<span>Control mode: {{ $mode ? Str::headline($mode) : 'Not yet recorded' }}</span>
 		</div>
-		<span class="pill {{ $controlEnabled ? 'green' : 'neutral' }}">Automatic control {{ $controlEnabled ? 'enabled' : 'disabled' }}</span>
+		@if($collectDataOnly)
+			<span class="pill amber">Collect Data Only · NIBE commands paused</span>
+		@else
+			<span class="pill {{ $controlEnabled ? 'green' : 'neutral' }}">Automatic control {{ $controlEnabled ? 'enabled' : 'disabled' }}</span>
+		@endif
 	</section>
 	<section class="metric-grid" aria-label="Key readings">
 		<article class="metric-card">
@@ -113,7 +117,11 @@
 				<div class="eyebrow">READY FOR THE NEXT SHOWER</div>
 				<h2 id="hot-water-heading">Hot Water</h2>
 			</div>
-			<span class="pill {{ $hotWaterControlEnabled ? 'green' : 'neutral' }}">App control {{ $hotWaterControlEnabled ? 'enabled' : 'disabled' }}</span>
+			@if($collectDataOnly)
+				<span class="pill amber">App control paused</span>
+			@else
+				<span class="pill {{ $hotWaterControlEnabled ? 'green' : 'neutral' }}">App control {{ $hotWaterControlEnabled ? 'enabled' : 'disabled' }}</span>
+			@endif
 		</div>
 		<div class="table-scroll">
 			<table aria-label="Hot water temperatures">
