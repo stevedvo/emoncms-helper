@@ -10,6 +10,7 @@
 	use App\Http\Controllers\WeatherController;
 	use App\Mail\NibeOffline;
 	use App\Models\ActivityLog;
+	use App\Models\HolidaySchedule;
 	use App\Models\NibeFeedItem;
 	use App\Models\NibeParameter;
 	use App\Models\Setting;
@@ -928,6 +929,9 @@
 			$boostActive = static::isBoostActive($outdoorTemp, $avgOutdoorTemp);
 			$now = CarbonImmutable::now(TariffPeriods::ZONE);
 			$peakImport = static::isPeakImport($now);
+			$holidayReductions = HolidaySchedule::reductionsAt($now);
+			$radReduction = $holidayReductions['rad'] ?? 0;
+			$ufhReduction = $holidayReductions['ufh'] ?? 0;
 
 			$radTemperature = static::getRoomTemperature("Rad_temperature");
 			$ufhTemperature = static::getRoomTemperature("UFH_temperature");
@@ -957,8 +961,13 @@
 					$peakRoomTempAdjust = $roomAdjustments['peak'];
 					$highForecastRoomTempAdjust = 0;
 
-					$sumAdjustments = $defrostRoomTempAdjust + $boostRoomTempAdjust + $peakRoomTempAdjust + $highForecastRoomTempAdjust;
+					$sumAdjustments = $defrostRoomTempAdjust + $boostRoomTempAdjust + $peakRoomTempAdjust + $highForecastRoomTempAdjust - $radReduction;
 					$adjustmentsString = '('.$defrostRoomTempAdjust.')+('.$boostRoomTempAdjust.')+('.$peakRoomTempAdjust.')+('.$highForecastRoomTempAdjust.')';
+
+					if ($radReduction > 0)
+					{
+						$adjustmentsString.= '-('.$radReduction.' holiday)';
+					}
 
 					// Use hysteresis while space heating; otherwise allow a new request at the adjusted threshold.
 					$radiatorThreshold = static::$loadCompTempOff + $sumAdjustments;
@@ -1132,8 +1141,9 @@
 				{
 					if (!is_null($ufhTemperature))
 					{
-						$ufhThresholds = HeatingDemand::ufhThresholds($boostActive, $peakImport);
+						$ufhThresholds = HeatingDemand::ufhThresholds($boostActive, $peakImport, $ufhReduction);
 						$ufhPreheatAdjust = $ufhThresholds['adjustment'];
+						$ufhAdjustments = 'preheat +'.$ufhPreheatAdjust.($ufhReduction > 0 ? ', holiday -'.$ufhReduction : '');
 						$ufhTempOn = $ufhThresholds['on'];
 						$ufhTempIntermittent = $ufhThresholds['intermittent'];
 						$ufhBoostTempShortfall = ControlSettings::get('nibe.ufhBoostTempShortfall');
@@ -1150,7 +1160,7 @@
 								'controller' => __CLASS__,
 								'method'     => __FUNCTION__,
 								'level'      => "info",
-								'message'    => 'UFH_temperature extraBoost shortfall '.$ufhTemperatureShortfall.' >= '.$ufhExtraBoostTempShortfall.' (target '.$ufhTempIntermittent.', temperature '.$ufhTemperature.', preheat +'.$ufhPreheatAdjust.'): $htgMode = '.$htgMode,
+								'message'    => 'UFH_temperature extraBoost shortfall '.$ufhTemperatureShortfall.' >= '.$ufhExtraBoostTempShortfall.' (target '.$ufhTempIntermittent.', temperature '.$ufhTemperature.', '.$ufhAdjustments.'): $htgMode = '.$htgMode,
 							]);
 						}
 						elseif ($ufhTemperatureShortfall >= $ufhBoostTempShortfall)
@@ -1162,7 +1172,7 @@
 								'controller' => __CLASS__,
 								'method'     => __FUNCTION__,
 								'level'      => "info",
-								'message'    => 'UFH_temperature shortfall '.$ufhTemperatureShortfall.' >= '.$ufhBoostTempShortfall.' (target '.$ufhTempIntermittent.', temperature '.$ufhTemperature.', preheat +'.$ufhPreheatAdjust.'): $htgMode = '.$htgMode,
+								'message'    => 'UFH_temperature shortfall '.$ufhTemperatureShortfall.' >= '.$ufhBoostTempShortfall.' (target '.$ufhTempIntermittent.', temperature '.$ufhTemperature.', '.$ufhAdjustments.'): $htgMode = '.$htgMode,
 							]);
 						}
 						elseif ($ufhTemperature <= $ufhTempOn)
@@ -1174,7 +1184,7 @@
 								'controller' => __CLASS__,
 								'method'     => __FUNCTION__,
 								'level'      => "info",
-								'message'    => 'UFH_temperature <= '.$ufhTempOn.' (temperature '.$ufhTemperature.', preheat +'.$ufhPreheatAdjust.'): $htgMode = '.$htgMode,
+								'message'    => 'UFH_temperature <= '.$ufhTempOn.' (temperature '.$ufhTemperature.', '.$ufhAdjustments.'): $htgMode = '.$htgMode,
 							]);
 						}
 						elseif ($ufhTemperature <= $ufhTempIntermittent)
@@ -1186,7 +1196,7 @@
 								'controller' => __CLASS__,
 								'method'     => __FUNCTION__,
 								'level'      => "info",
-								'message'    => 'UFH_temperature <= '.$ufhTempIntermittent.' (temperature '.$ufhTemperature.', preheat +'.$ufhPreheatAdjust.'): $htgMode = '.$htgMode,
+								'message'    => 'UFH_temperature <= '.$ufhTempIntermittent.' (temperature '.$ufhTemperature.', '.$ufhAdjustments.'): $htgMode = '.$htgMode,
 							]);
 						}
 						else
@@ -1203,7 +1213,7 @@
 								'controller' => __CLASS__,
 								'method'     => __FUNCTION__,
 								'level'      => "info",
-								'message'    => 'UFH_temperature '.$ufhTemperature.', preheat +'.$ufhPreheatAdjust.', no independent demand: $htgMode = '.$htgMode,
+								'message'    => 'UFH_temperature '.$ufhTemperature.', '.$ufhAdjustments.', no independent demand: $htgMode = '.$htgMode,
 							]);
 						}
 					}
@@ -1305,6 +1315,7 @@
 			}
 
 			$cancelRadiatorBoostHold = !$heatRadZone || !$loadCompensationActive || $radTemperature === null || RadiatorHeatDemand::peakBlocksHold(CarbonImmutable::now()) || $htgMode === 'cooling' || ControlSettings::get('nibe.dmOverride') === false;
+			$cancelRadiatorBoostHold = $cancelRadiatorBoostHold || ($radReduction > 0 && $radiatorHeatRequired === false);
 			$radiatorBoostHoldUntil = null;
 
 			if (!$cancelRadiatorBoostHold && $radiatorHeatRequired === true && $boostActive && $priority === 30)
@@ -1539,6 +1550,7 @@
 				}
 			}
 
+			$holidays = $loadCompensation && $times !== [] ? HolidaySchedule::activeBetween(min($times), max($times))->get() : null;
 			$unknown = false;
 
 			foreach ($times as $time)
@@ -1556,7 +1568,8 @@
 
 				if ($loadCompensation)
 				{
-					$required = HeatingDemand::required($rad, $ufh, $low, $boost, $peak, $previous, (int)($priority['value'] ?? 10));
+					$reductions = HolidaySchedule::reductionsAt($time, $holidays);
+					$required = HeatingDemand::required($rad, $ufh, $low, $boost, $peak, $previous, (int)($priority['value'] ?? 10), $reductions['rad'] ?? 0, $reductions['ufh'] ?? 0);
 				}
 				else
 				{
@@ -1944,11 +1957,11 @@
 
 				$comfortModeParamId = static::$hotWaterSchedules['schedule2'][$day]['comfortMode']; // always defined for mon..sun
 
-				$nibe = new NibeAPI();
-
 				// --- Midday boost condition ---
-				if ($hotWaterChargingValue < 33.0 && $now->format('H:i') >= '09:30' && $now->format('H:i') <= '14:00' && $hotWaterSet === false)
+				if ($hotWaterChargingValue < 33.0 && $now->format('H:i') >= '09:30' && $now->format('H:i') <= '14:00' && $hotWaterSet === false && !HolidaySchedule::suspendsHotWaterAt($now))
 				{
+					$nibe = new NibeAPI();
+
 					// Set comfort mode to "normal"
 					if (!$nibe->setParameterData([$comfortModeParamId => static::$hotWaterComfortModes['normal']]))
 					{
@@ -1970,6 +1983,8 @@
 				// --- Reset condition at end of day ---
 				if ($now->format('H:i') > '18:00' && $hotWaterSet === true)
 				{
+					$nibe = new NibeAPI();
+
 					// Set comfort mode back to "economy"
 					if (!$nibe->setParameterData([$comfortModeParamId => static::$hotWaterComfortModes['economy']]))
 					{

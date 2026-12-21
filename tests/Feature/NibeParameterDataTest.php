@@ -6,6 +6,7 @@
 	use App\Http\Controllers\NibeController;
 	use App\Models\ActivityLog;
 	use App\Models\ApiLog;
+	use App\Models\HolidaySchedule;
 	use App\Models\NibeFeedItem;
 	use App\Models\NibeParameter;
 	use App\Models\Setting;
@@ -174,6 +175,39 @@
 				'ordinary minute'     => ['2026-10-23 12:01:00', false],
 				'next control tick'   => ['2026-10-23 12:05:00', true],
 			];
+		}
+
+		public function test_the_legacy_hot_water_boost_resumes_when_only_one_zone_is_away() : void
+		{
+			config()->set('nibe.dmOverride', false);
+			config()->set('nibe.loadCompensationOn', false);
+			config()->set('nibe.hotWaterControl', false);
+			$now = CarbonImmutable::now();
+			HolidaySchedule::create(
+			[
+				'starts_at'     => $now->subHour(),
+				'ends_at'       => $now->addHour(),
+				'rad_reduction' => 3,
+			]);
+			HolidaySchedule::create(
+			[
+				'starts_at'     => $now->subHour(),
+				'ends_at'       => $now->addMinutes(5),
+				'ufh_reduction' => 2,
+			]);
+			$points = '[{"parameterId":40014,"timestamp":"2026-10-23T12:00:00Z","value":30}]';
+
+			$this->responses->append(new Response(200, [], $points));
+			NibeController::getNibeData();
+			$this->assertSame(['GET'], array_map(fn($entry) => $entry['request']->getMethod(), $this->requests));
+			$this->assertNull(Setting::firstWhere('key', 'hotWaterSet'));
+
+			CarbonImmutable::setTestNow($now->addMinutes(5));
+			$this->responses->append(new Response(200, [], $points), new Response(200, [], '{"47655":"modified"}'));
+			NibeController::getNibeData();
+			$this->assertSame(['GET', 'GET', 'PATCH'], array_map(fn($entry) => $entry['request']->getMethod(), $this->requests));
+			$this->assertSame(['47655' => '1'], json_decode((string)$this->requests[2]['request']->getBody(), true, 512, JSON_THROW_ON_ERROR));
+			$this->assertSame('true', Setting::firstWhere('key', 'hotWaterSet')?->value);
 		}
 
 		public function test_a_valid_empty_poll_logs_zero_points_and_all_missing_ids_before_the_existing_dm_error() : void

@@ -2,6 +2,7 @@
 	namespace Tests\Feature;
 
 	use App\Http\Controllers\NibeController;
+	use App\Models\HolidaySchedule;
 	use App\Models\Setting;
 	use App\Services\HeatingBoostSchedule;
 	use App\Services\RadiatorHeatDemand;
@@ -81,6 +82,22 @@
 			$before = Setting::pluck('value', 'key')->all();
 			$this->assertTrue(DemandPredictionController::predict($this->points(), CarbonImmutable::now()));
 			$this->assertSame($before, Setting::pluck('value', 'key')->all());
+		}
+
+		public function test_prediction_uses_holiday_targets_at_each_sample_time() : void
+		{
+			$now = CarbonImmutable::now();
+			DemandPredictionController::$rooms = ['Rad_temperature' => 22.5, 'UFH_temperature' => 20.5];
+			HolidaySchedule::create(
+			[
+				'starts_at'     => $now->setTime(13, 0)->utc(),
+				'ends_at'       => $now->setTime(13, 30)->utc(),
+				'rad_reduction' => 2,
+				'ufh_reduction' => 2,
+			]);
+
+			$this->assertFalse(DemandPredictionController::predict($this->points(), $now, [$now->setTime(13, 0), $now->setTime(13, 30)]));
+			$this->assertTrue(DemandPredictionController::predict($this->points(), $now, [$now->setTime(13, 0), $now->setTime(14, 0)]));
 		}
 
 		public function test_ufh_only_prediction_ignores_a_cold_forecast_when_ufh_is_warm() : void

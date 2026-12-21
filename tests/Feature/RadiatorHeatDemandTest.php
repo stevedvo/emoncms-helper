@@ -6,6 +6,7 @@ use App\APIs\HomeAssistantAPI;
 use App\Http\Controllers\HomeAssistantController;
 use App\Http\Controllers\NibeController;
 use App\Models\ActivityLog;
+use App\Models\HolidaySchedule;
 use App\Models\NibeFeedItem;
 use App\Models\Setting;
 use App\Services\RadiatorHeatDemand;
@@ -53,6 +54,7 @@ class RadiatorHeatDemandTest extends TestCase
         config()->set('hive.radiatorDemandMaxAgeMinutes', 10);
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-10-18 02:00:00 UTC'));
 
+        (require database_path('migrations/2026_12_20_000000_create_holiday_schedules_table.php'))->up();
         Schema::create('settings', function (Blueprint $table) {
             $table->id();
             $table->timestamps();
@@ -86,6 +88,41 @@ class RadiatorHeatDemandTest extends TestCase
     {
         CarbonImmutable::setTestNow();
         parent::tearDown();
+    }
+
+    public function test_holiday_reductions_follow_each_zones_schedule_in_live_heating(): void
+    {
+        $now = CarbonImmutable::now();
+        HolidaySchedule::create(
+        [
+            'starts_at'     => $now->addMinutes(5),
+            'ends_at'       => $now->addMinutes(15),
+            'rad_reduction' => 3,
+        ]);
+        HolidaySchedule::create(
+        [
+            'starts_at'     => $now->addMinutes(10),
+            'ends_at'       => $now->addMinutes(20),
+            'ufh_reduction' => 2,
+        ]);
+
+        ControlledNibeController::prepare(21.4, 19.5);
+        $this->assertSame('on', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+        $this->assertTrue(RadiatorHeatDemand::current());
+
+        CarbonImmutable::setTestNow($now->addMinutes(5));
+        $this->assertSame('on', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+        $this->assertFalse(RadiatorHeatDemand::current());
+
+        CarbonImmutable::setTestNow($now->addMinutes(10));
+        $this->assertSame('off', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+        ControlledNibeController::prepare(21.4, 17.5);
+        $this->assertSame('on', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+
+        CarbonImmutable::setTestNow($now->addMinutes(15));
+        ControlledNibeController::prepare(21.4, 19.5);
+        $this->assertSame('intermittent', ControlledNibeController::calculateHeatingMode(10, 10, 10));
+        $this->assertTrue(RadiatorHeatDemand::current());
     }
 
     #[DataProvider('zoneScenarios')]
