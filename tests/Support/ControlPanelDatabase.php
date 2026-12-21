@@ -15,6 +15,7 @@ trait ControlPanelDatabase
 		foreach (ControlSettings::definitions() as $key => $definition) {
 			config()->set($key, $definition['default']);
 		}
+		(require database_path('migrations/2026_12_20_000000_create_holiday_schedules_table.php'))->up();
 		Schema::create('users', function (Blueprint $table) {
 			$table->id(); $table->string('name'); $table->string('email')->unique();
 			$table->timestamp('email_verified_at')->nullable(); $table->string('password');

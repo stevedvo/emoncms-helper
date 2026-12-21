@@ -3,6 +3,7 @@
 
 	use App\APIs\NibeAPI;
 	use App\Models\ActivityLog;
+	use App\Models\HolidaySchedule;
 	use App\Models\Setting;
 	use Carbon\CarbonImmutable;
 	use Illuminate\Support\Facades\Cache;
@@ -194,6 +195,16 @@
 				$this->state['lastCompletedAt'] = $now->getTimestamp();
 				$this->state['lastCompletedPriorityAt'] = $priority['timestamp'];
 				$this->note('Recharge completed; economy mode confirmed.');
+
+				return;
+			}
+
+			if ($enabled && HolidaySchedule::suspendsHotWaterAt($now))
+			{
+				$this->setMode(0, $now);
+				$this->state['request'] = null;
+				unset($this->state['eveningHeatingHoldUntil']);
+				$this->note('Automatic recharges paused while both zones are on holiday.');
 
 				return;
 			}

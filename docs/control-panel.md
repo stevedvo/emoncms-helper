@@ -27,6 +27,20 @@ The Settings page also imports any missing operating parameters when first opene
 
 **Settings → Hive feedback** opens `/settings/hive`, showing the receipt time, HA report status and full latest JSON posted by Home Assistant. Usable Hive data backs up radiator emonTH and confirms setpoints so repeated commands can be skipped. **Room sensor history** supplies the shared maximum age, default 180 minutes. The Overview zone panel shows the last selected radiator control source and reading. See [Hive feedback setup](home-assistant-hive-feedback.md) for the authenticated receiver, a hello test and HA sender examples.
 
+## Holiday Mode
+
+Open **Settings → Holiday Mode** to add, edit or remove scheduled setbacks. Enter UK local times. A schedule starts at **From** and ends at **To**, so consecutive schedules can share a boundary. For example, schedule both zones from Monday to Friday at midnight, then schedule Rad alone from that time through Sunday night. Ended schedules stay in the list until removed.
+
+Choose a whole-degree reduction of 0–10°C for each zone that is away. Rad lowers all radiator load-compensation targets. UFH lowers both the intermittent and continuous heating thresholds. Existing tariff and forecast adjustments still apply. When schedules overlap, each zone uses its largest active reduction. A 0°C reduction counts as on holiday for hot water.
+
+While both zones are away, the app pauses normal and urgent app-managed recharge requests and skips new legacy schedule boosts. An unstarted app-managed request is cancelled at the next valid poll, and production already observed can finish. The heat pump's own schedules and periodic cycles operate independently.
+
+Apply the holiday schedules migration to the installation database when deploying.
+
+```text
+php artisan migrate --path=database/migrations/2026_12_20_000000_create_holiday_schedules_table.php
+```
+
 ## Where values live
 
 The dedicated [parameter catalogue](../config/control-parameters.php) defines the editable keys, labels, groups, defaults, data types and validation bounds. [ControlSettings](../app/Services/ControlSettings.php) reads them with:
@@ -46,7 +60,7 @@ Values are JSON scalars, so booleans are stored as `true`/`false`, integers and 
 
 Until a parameter has been imported, its effective Laravel configuration value is the compatibility fallback, followed by the catalogue's default for newly introduced settings. After import, the database takes precedence. Editing its old `.env` variable no longer changes that operating parameter. Existing environment entries may be retained as bootstrap fallbacks, or removed after confirming the import; secrets and service connection details should stay in environment configuration.
 
-The operating-parameter catalogue covers NIBE, Hive, weather and Emon settings, including hot-water temperatures and ownership, radiator demand hysteresis, UFH comfort thresholds and preheating, boost-window and peak-window offsets, room-sensor history and log retention. Tariff clock times are edited separately below these parameters. Under **Room temperatures**, **UFH: cheaper-window preheat margin** adds 1°C by default to both UFH thresholds during boost windows outside peak import. Normal thresholds are never lowered. Set the margin to zero to disable that extra preheat allowance. Active room compensation determines the mode from adjusted room targets without a second scheduled promotion.
+The operating-parameter catalogue covers NIBE, Hive, weather and Emon settings, including hot-water temperatures and ownership, radiator demand hysteresis, UFH comfort thresholds and preheating, boost-window and peak-window offsets, room-sensor history and log retention. Tariff clock times are edited separately below these parameters. Under **Room temperatures**, **UFH: cheaper-window preheat margin** adds 1°C by default to both UFH thresholds during boost windows outside peak import. Set the margin to zero to disable that extra preheat allowance. Active room compensation determines the mode from adjusted room targets without a second scheduled promotion.
 
 **Collect Data Only** at the start of **Heating** pauses NIBE commands, including both hot-water control paths. NIBE polling, local and remote Emon syncing, heating calculations and Hive control continue. Leave **Automatic heating control** enabled to keep calculating the mode, radiator demand and proposed flow settings. In Activity Logs, `App\APIs\NibeAPI` logs the proposed parameter values when it skips a write. Set a suitable heating offset and restore the hot-water schedules manually on the heat pump. If returning to app-managed hot water later, disable the controller schedules again before turning **Collect Data Only** off. The switch defaults to off and applies to scheduled runs without a restart.
 
