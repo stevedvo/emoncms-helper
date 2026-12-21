@@ -44,6 +44,7 @@
 				'demandAge'              => $demandAge,
 				'radiatorSource'         => json_decode($state->get(RoomTemperature::RADIATOR_SOURCE_KEY)?->value ?? 'null', true),
 				'controlEnabled'         => ControlSettings::get('nibe.dmOverride'),
+				'collectDataOnly'        => ControlSettings::get('nibe.collectDataOnly'),
 				'warnings'               => $warnings,
 				'changes'                => ActivityLog::where('controller', ControlSettings::class)->where('method', 'save')->latest('id')->limit(6)->get(),
 				'latestAt'               => $readings->max('timestamp'),

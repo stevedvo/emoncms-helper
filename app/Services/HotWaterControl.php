@@ -3,6 +3,7 @@
 
 	use App\APIs\NibeAPI;
 	use App\Models\ActivityLog;
+	use App\Models\HolidaySchedule;
 	use App\Models\Setting;
 	use Carbon\CarbonImmutable;
 	use Illuminate\Support\Facades\Cache;
@@ -39,6 +40,27 @@
 					'lastCompletedAt' => 0,
 					'reason'          => null,
 				];
+
+				// Pause the recharge lifecycle so a skipped write cannot advance it.
+				if ($this->nibe->isReadOnly())
+				{
+					$reason = 'Hot water control paused by Collect Data Only.';
+
+					if ($this->state['managed'] && $this->state['reason'] !== $reason)
+					{
+						// Resume from controller readback, without retrying a request from before the pause.
+						$this->state['mode'] = null;
+						$this->state['confirmedAt'] = 0;
+						$this->state['pendingMode'] = null;
+						$this->state['request'] = null;
+						$this->state['retryAfter'] = 0;
+						unset($this->state['eveningHeatingHoldUntil']);
+						$this->note($reason);
+						$this->save();
+					}
+
+					return;
+				}
 
 				$now = ($now ?? CarbonImmutable::now())->setTimezone('Europe/London');
 				$this->state['lastEvaluatedAt'] = $now->getTimestamp();
@@ -173,6 +195,16 @@
 				$this->state['lastCompletedAt'] = $now->getTimestamp();
 				$this->state['lastCompletedPriorityAt'] = $priority['timestamp'];
 				$this->note('Recharge completed; economy mode confirmed.');
+
+				return;
+			}
+
+			if ($enabled && HolidaySchedule::suspendsHotWaterAt($now))
+			{
+				$this->setMode(0, $now);
+				$this->state['request'] = null;
+				unset($this->state['eveningHeatingHoldUntil']);
+				$this->note('Automatic recharges paused while both zones are on holiday.');
 
 				return;
 			}

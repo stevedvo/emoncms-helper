@@ -9,6 +9,7 @@
 	use App\Models\Setting;
 	use App\Models\User;
 	use App\Services\HiveFeedback;
+	use App\Services\RadiatorHeatDemand;
 	use App\Services\RoomTemperature;
 	use Carbon\CarbonImmutable;
 	use Carbon\CarbonInterface;
@@ -246,6 +247,40 @@
 			$this->feedback();
 			HomeAssistantController::adjustHiveThermostat();
 			$this->assertSame(1, ActivityLog::where('level', 'error')->count());
+		}
+
+		#[DataProvider('collectDataOnlyTargets')]
+		public function test_collect_data_only_uses_the_on_target_during_heating_even_at_peak(bool $heatRadZone, int $priority, int $expected) : void
+		{
+			CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-22 16:30:00 Europe/London'));
+			config()->set('nibe.dmOverride', true);
+			config()->set('nibe.heatRadZone', $heatRadZone);
+			config()->set('hive.targetOnTemp', 29);
+			RadiatorHeatDemand::record(false);
+			$this->priority($priority);
+			$setting = Setting::create(['key' => 'control.nibe.collectDataOnly', 'value' => 'true']);
+
+			$api = Mockery::mock(HomeAssistantAPI::class);
+			$api->shouldReceive('adjustHiveThermostat')->once()->with($expected)->ordered();
+			$api->shouldReceive('adjustHiveThermostat')->once()->with(16)->ordered();
+			$this->app->instance(HomeAssistantAPI::class, $api);
+			HomeAssistantController::adjustHiveThermostat();
+			$this->assertSame($expected, json_decode(Setting::firstWhere('key', HiveFeedback::REQUEST_KEY)->value, true)['targetTemperature']);
+
+			$setting->update(['value' => 'false']);
+			HomeAssistantController::adjustHiveThermostat();
+			$this->assertSame(16, json_decode(Setting::firstWhere('key', HiveFeedback::REQUEST_KEY)->value, true)['targetTemperature']);
+		}
+
+		public static function collectDataOnlyTargets() : array
+		{
+			return
+			[
+				'heating with no calculated demand' => [true, 30, 29],
+				'heating with Heat Rad Zone off'    => [false, 30, 29],
+				'idle'                             => [true, 10, 16],
+				'hot water'                        => [true, 20, 16],
+			];
 		}
 
 		public function test_heat_rad_zone_off_uses_confirmation_and_clears_the_boost_hold() : void

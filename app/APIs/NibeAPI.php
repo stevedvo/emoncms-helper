@@ -5,14 +5,19 @@
 	use Throwable;
 	use JsonException;
 	use UnexpectedValueException;
+	use App\Models\ActivityLog;
 	use App\Models\NibeParameter;
 	use App\Models\Setting;
+	use App\Services\ControlSettings;
 	use Carbon\CarbonImmutable;
 	use Illuminate\Database\Eloquent\Collection;
 	use Illuminate\Support\Facades\Log;
 
 	class NibeAPI
 	{
+		private const CONNECT_TIMEOUT_SECONDS = 10;
+		private const REQUEST_TIMEOUT_SECONDS = 60;
+
 		private ?string  $nibeClientId;
 		private ?string  $nibeClientSecret;
 		private ?string  $nibeSystemId;
@@ -22,6 +27,7 @@
 		private ?Setting $nibeTokenRefresh;
 		private ?string  $nibeTokenUrl;
 		private ?string  $nibeFunctionUrl;
+		private bool     $readOnly;
 
 		public function __construct()
 		{
@@ -36,6 +42,7 @@
 			// $this->nibeTokenRefresh = $settings->where("key", "nibe_token_refresh")->first();
 			$this->nibeTokenUrl     = config("nibe.tokenUrl");
 			$this->nibeFunctionUrl  = config("nibe.functionUrl");
+			$this->readOnly         = ControlSettings::get('nibe.collectDataOnly');
 
 			if (is_null($this->nibeTokenCurrent) || is_null($this->nibeTokenExpiry)/* || is_null($this->nibeTokenRefresh)*/)
 			{
@@ -59,7 +66,7 @@
 						throw new Exception("Cannot renew NIBE access token: invalid Client ID/Secret");
 					}
 
-					$response = API::post($this->nibeTokenUrl)->formData(
+					$response = API::post($this->nibeTokenUrl)->withTimeouts(self::CONNECT_TIMEOUT_SECONDS, self::REQUEST_TIMEOUT_SECONDS)->formData(
 					[
 						'grant_type'    => "client_credentials",
 						'client_id'     => $this->nibeClientId,
@@ -89,7 +96,7 @@
 		public function getParameterData() : array
 		{
 			$url = $this->nibeFunctionUrl."/devices/".$this->nibeDeviceId."/points";
-			$response = API::get($url)->headers(['Authorization' => "Bearer ".$this->nibeTokenCurrent->value])->send();
+			$response = API::get($url)->withTimeouts(self::CONNECT_TIMEOUT_SECONDS, self::REQUEST_TIMEOUT_SECONDS)->headers(['Authorization' => "Bearer ".$this->nibeTokenCurrent->value])->send();
 			$body = (string)$response->getBody();
 			$context = 'HTTP '.$response->getStatusCode().'; '.strlen($body).' bytes';
 
@@ -129,12 +136,31 @@
 			return $points;
 		}
 
-		public function setParameterData(array $parameterData) : void
+		public function isReadOnly() : bool
 		{
+			return $this->readOnly;
+		}
+
+		// False means the write was skipped. Unacknowledged writes still throw.
+		public function setParameterData(array $parameterData) : bool
+		{
+			if ($this->readOnly)
+			{
+				ActivityLog::create(
+				[
+					'controller' => __CLASS__,
+					'method'     => __FUNCTION__,
+					'level'      => 'info',
+					'message'    => 'Collect Data Only active. Skipped NIBE parameter changes: '.json_encode($parameterData),
+				]);
+
+				return false;
+			}
+
 			try
 			{
 				$url = $this->nibeFunctionUrl."/devices/".$this->nibeDeviceId."/points";
-				$response = API::patch($url)->headers(['Authorization' => "Bearer ".$this->nibeTokenCurrent->value])->json($parameterData)->send();
+				$response = API::patch($url)->withTimeouts(self::CONNECT_TIMEOUT_SECONDS, self::REQUEST_TIMEOUT_SECONDS)->headers(['Authorization' => "Bearer ".$this->nibeTokenCurrent->value])->json($parameterData)->send();
 
 				$responseBody = json_decode((string)$response->getBody(), true);
 
@@ -156,6 +182,8 @@
 				{
 					throw new Exception("Error(s) with request: ".implode("; ", $errors));
 				}
+
+				return true;
 			}
 			catch (Throwable $e)
 			{

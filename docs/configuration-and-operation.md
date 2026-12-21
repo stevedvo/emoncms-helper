@@ -50,7 +50,7 @@ php artisan route:list
 
 Laravel can be hosted under a persistent `php artisan schedule:work` process or invoked by the operating system each minute with `php artisan schedule:run`. On Windows, configure the chosen runner with the correct PHP executable and project working directory. The ten-second event uses Laravel's sub-minute repeat support; a `schedule:run` invocation can remain active until the end of its minute.
 
-Do not configure both runner methods simultaneously for the same installation. The repository does not use `withoutOverlapping()`, `onOneServer()`, or `runInBackground()`. Within a scheduler invocation, due commands run sequentially; HTTP delays can postpone later jobs and heartbeat repeats. Running multiple scheduler processes can duplicate work.
+Do not configure both runner methods simultaneously for the same installation. `nibe:getData` uses `withoutOverlapping(15)` to skip a scheduled poll while its predecessor holds the lock. The 15 minutes is the lock's expiry. Each myUplink request has a 10-second connection timeout and a 60-second total timeout. If the poll request times out, the app logs the failure and ends the run so the scheduler can release the lock. Within a scheduler invocation, due commands run sequentially, so delays can postpone later jobs and heartbeat repeats.
 
 Calling `php artisan nibe:getData` manually performs its real integrations, including the five-minute writes when its time condition is met. **`NIBE_DM_OVERRIDE=false` is not a global read-only mode**: it disables the DM steering path, but polling/publication, hot-water schedule changes, Hive commands, and emails remain separate active paths.
 

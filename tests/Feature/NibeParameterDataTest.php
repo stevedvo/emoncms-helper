@@ -2,11 +2,15 @@
 	namespace Tests\Feature;
 
 	use App\APIs\NibeAPI;
+	use App\Console\Commands\GetNibeData;
 	use App\Http\Controllers\NibeController;
 	use App\Models\ActivityLog;
 	use App\Models\ApiLog;
+	use App\Models\HolidaySchedule;
 	use App\Models\NibeFeedItem;
+	use App\Models\NibeParameter;
 	use App\Models\Setting;
+	use App\Services\RadiatorHeatDemand;
 	use Carbon\CarbonImmutable;
 	use GuzzleHttp\Client;
 	use GuzzleHttp\Exception\ConnectException;
@@ -70,6 +74,8 @@
 			$this->assertSame('GET', $request->getMethod());
 			$this->assertSame('https://nibe.example.test/v2/devices/test-device/points', (string)$request->getUri());
 			$this->assertSame('Bearer fake-test-token', $request->getHeaderLine('Authorization'));
+			$this->assertSame(10, $this->requests[0]['options']['connect_timeout']);
+			$this->assertSame(60, $this->requests[0]['options']['timeout']);
 			$this->assertSame(1, ApiLog::count());
 			$this->assertSame(0, ActivityLog::count());
 		}
@@ -171,6 +177,39 @@
 			];
 		}
 
+		public function test_the_legacy_hot_water_boost_resumes_when_only_one_zone_is_away() : void
+		{
+			config()->set('nibe.dmOverride', false);
+			config()->set('nibe.loadCompensationOn', false);
+			config()->set('nibe.hotWaterControl', false);
+			$now = CarbonImmutable::now();
+			HolidaySchedule::create(
+			[
+				'starts_at'     => $now->subHour(),
+				'ends_at'       => $now->addHour(),
+				'rad_reduction' => 3,
+			]);
+			HolidaySchedule::create(
+			[
+				'starts_at'     => $now->subHour(),
+				'ends_at'       => $now->addMinutes(5),
+				'ufh_reduction' => 2,
+			]);
+			$points = '[{"parameterId":40014,"timestamp":"2026-10-23T12:00:00Z","value":30}]';
+
+			$this->responses->append(new Response(200, [], $points));
+			NibeController::getNibeData();
+			$this->assertSame(['GET'], array_map(fn($entry) => $entry['request']->getMethod(), $this->requests));
+			$this->assertNull(Setting::firstWhere('key', 'hotWaterSet'));
+
+			CarbonImmutable::setTestNow($now->addMinutes(5));
+			$this->responses->append(new Response(200, [], $points), new Response(200, [], '{"47655":"modified"}'));
+			NibeController::getNibeData();
+			$this->assertSame(['GET', 'GET', 'PATCH'], array_map(fn($entry) => $entry['request']->getMethod(), $this->requests));
+			$this->assertSame(['47655' => '1'], json_decode((string)$this->requests[2]['request']->getBody(), true, 512, JSON_THROW_ON_ERROR));
+			$this->assertSame('true', Setting::firstWhere('key', 'hotWaterSet')?->value);
+		}
+
 		public function test_a_valid_empty_poll_logs_zero_points_and_all_missing_ids_before_the_existing_dm_error() : void
 		{
 			config()->set('nibe.dmOverride', true);
@@ -236,6 +275,24 @@
 			(new NibeAPI())->getParameterData();
 		}
 
+		public function test_timed_out_poll_logs_the_error_and_next_command_can_save_a_reading() : void
+		{
+			CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-10-23 12:01:00 UTC'));
+			NibeParameter::insert(['parameterId' => 49994, 'title' => 'priority']);
+			$this->responses->append(new ConnectException('NIBE request timed out', new Request('GET', 'https://nibe.example.test/v2/devices/test-device/points')));
+			$this->artisan('nibe:getData')->assertSuccessful();
+			$this->assertSame('NIBE request timed out', ActivityLog::where('method', 'getNibeData')->where('level', 'error')->sole()->message);
+			$this->assertSame(0, NibeFeedItem::count());
+			$this->assertCount(1, $this->requests);
+
+			CarbonImmutable::setTestNow(CarbonImmutable::now()->addMinute());
+			$this->responses->append(new Response(200, [], '[{"parameterId":49994,"timestamp":"2026-10-23T12:02:00Z","value":30}]'));
+			$this->artisan('nibe:getData')->assertSuccessful();
+			$this->assertSame(49994, NibeFeedItem::sole()->parameterId);
+			$this->assertCount(2, $this->requests);
+			$this->assertSame(2, ActivityLog::where('controller', GetNibeData::class)->where('message', 'Command End.')->count());
+		}
+
 		#[DataProvider('hotWaterControlPaths')]
 		public function test_poll_routes_hot_water_to_exactly_one_control_path(bool $enabled, int $parameter) : void
 		{
@@ -252,6 +309,8 @@
 			$this->assertCount(2, $this->requests);
 			$request = $this->requests[1]['request'];
 			$this->assertSame('PATCH', $request->getMethod());
+			$this->assertSame(10, $this->requests[1]['options']['connect_timeout']);
+			$this->assertSame(60, $this->requests[1]['options']['timeout']);
 			$this->assertSame([$parameter => $enabled ? 1 : '1'], json_decode((string)$request->getBody(), true));
 			$this->assertSame($enabled ? 'hotWaterControl' : 'hotWaterSet', Setting::where('key', $enabled ? 'hotWaterControl' : 'hotWaterSet')->sole()->key);
 			$this->assertSame(0, ActivityLog::where('level', 'error')->count());
@@ -260,6 +319,51 @@
 		public static function hotWaterControlPaths() : array
 		{
 			return ['new direct control' => [true, 47041], 'original schedule control' => [false, 47655]];
+		}
+
+		#[DataProvider('hotWaterControlPaths')]
+		public function test_collect_data_only_keeps_emon_exports_and_radiator_demand_without_nibe_writes(bool $appManaged, int $hotWaterParameter) : void
+		{
+			$now = CarbonImmutable::parse('2026-10-23 09:00:00 UTC');
+			CarbonImmutable::setTestNow($now);
+			config()->set('nibe.dmOverride', true);
+			config()->set('nibe.hotWaterControl', $appManaged);
+			config()->set('emon.emonHpLocalEndpoint', 'https://local-emon.example.test');
+			config()->set('emon.emonCmsEndpoint', 'https://remote-emon.example.test');
+			Setting::create(['key' => 'agile_schedule', 'value' => '{"cheapest_6_hours":[]}']);
+			$setting = Setting::create(['key' => 'control.nibe.collectDataOnly', 'value' => 'true']);
+			NibeParameter::insert(['parameterId' => 43009, 'title' => 'calculated flow temp.']);
+			$points = [];
+			foreach ([40004 => 9, 40014 => 32, 40067 => 9, 40071 => 34, 40940 => -180, 43009 => 30, 47007 => 1, 47011 => 0, 47015 => 10, 49994 => 30, 44270 => 18, 48739 => 0] as $id => $value)
+			{
+				$points[] = ['parameterId' => $id, 'timestamp' => $now->toIso8601String(), 'value' => $value];
+			}
+
+			$this->responses->append(new Response(200, [], json_encode($points)), new Response(200, [], '{"success":true}'), new Response(200, [], '{"success":true}'));
+			CollectDataOnlyTestController::getNibeData();
+			$this->assertSame(['GET', 'POST', 'POST'], array_map(fn($entry) => $entry['request']->getMethod(), $this->requests));
+			$this->assertSame('local-emon.example.test', $this->requests[1]['request']->getUri()->getHost());
+			$this->assertSame('remote-emon.example.test', $this->requests[2]['request']->getUri()->getHost());
+			$this->assertSame('success', NibeFeedItem::where('parameterId', 43009)->sole()->syncStatus);
+			$this->assertTrue(RadiatorHeatDemand::current());
+			$skipped = ActivityLog::where('controller', NibeAPI::class)->where('method', 'setParameterData')->orderBy('id')->pluck('message');
+			$this->assertCount($appManaged ? 1 : 2, $skipped);
+			$this->assertStringContainsString('47011', $skipped[0]);
+
+			if (!$appManaged)
+			{
+				$this->assertStringContainsString((string)$hotWaterParameter, $skipped[1]);
+			}
+
+			$this->assertFalse(Setting::whereIn('key', ['hotWaterControl', 'hotWaterSet'])->exists());
+			$this->assertSame([], ActivityLog::where('level', 'error')->pluck('message')->all());
+
+			$setting->update(['value' => 'false']);
+			$this->responses->append(new Response(200, [], json_encode($points)), new Response(200, [], '{"47011":"modified"}'), new Response(200, [], json_encode([$hotWaterParameter => 'modified'])));
+			CollectDataOnlyTestController::getNibeData();
+			$this->assertSame(['GET', 'PATCH', 'PATCH'], array_map(fn($entry) => $entry['request']->getMethod(), array_slice($this->requests, 3)));
+			$this->assertSame([$hotWaterParameter => $appManaged ? 1 : '1'], json_decode((string)$this->requests[5]['request']->getBody(), true));
+			$this->assertSame([], ActivityLog::where('level', 'error')->pluck('message')->all());
 		}
 
 		public function test_live_poll_with_unchanged_priority_and_charging_can_request_hot_water() : void
@@ -311,5 +415,13 @@
 				'invalid second point' => [200, '[{"parameterId":40004,"timestamp":"2026-10-23T12:00:00Z","value":12},null]', 'invalid point at index 1'],
 				'unexpected redirect' => [302, 'private-response-secret', 'unexpected status'],
 			];
+		}
+	}
+
+	class CollectDataOnlyTestController extends NibeController
+	{
+		protected static function getRoomTemperature(string $feedName, bool $updateSettings = true) : ?float
+		{
+			return $feedName === 'Rad_temperature' ? 20.5 : 22.0;
 		}
 	}
