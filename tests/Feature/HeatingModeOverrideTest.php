@@ -37,6 +37,7 @@
 				return new Client($parameters['config'] + ['handler' => $stack]);
 			});
 			ModeOverrideController::$calculations = 0;
+			ModeOverrideController::$reducingDefrosts = false;
 			ModeOverrideController::$targetModes = [];
 		}
 
@@ -91,8 +92,10 @@
 		}
 
 		#[DataProvider('dmRangeScenarios')]
-		public function test_dm_ranges_prefer_zero_inside_the_band_and_keep_fixed_targets_for_other_paths(bool $enabled, string $mode, int $priority, int $dm, float $actualFlow, float $calculatedFlow, int $currentOffset, ?int $expectedOffset, bool $usesRange) : void
+		public function test_dm_ranges_prefer_zero_inside_the_band_and_keep_fixed_targets_for_other_paths(bool $enabled, string $mode, int $priority, int $dm, float $actualFlow, float $calculatedFlow, int $currentOffset, ?int $expectedOffset, bool $usesRange, bool $reducingDefrosts = false) : void
 		{
+			ModeOverrideController::$reducingDefrosts = $reducingDefrosts;
+
 			if ($enabled)
 			{
 				Setting::create(['key' => 'control.nibe.useSpaceHeatingDmRanges', 'value' => 'true']);
@@ -135,6 +138,9 @@
 				'guard intervenes before reaching minus 480'      => [true, 'on', 30, -450, 28, 36, 0, -1, true],
 				'guard steers back from below minus 480'          => [true, 'on', 30, -510, 30, 34, 0, -3, true],
 				'negative offset can survive hot-water handover'  => [true, 'on', 30, -465, 28, 30, -2, null, true],
+				'on keeps zero at minus 420 without defrost risk' => [true, 'on', 30, -420, 30, 30, 0, null, true],
+				'defrost reduction restores the fixed on target'  => [true, 'on', 30, -420, 30, 30, 0, -4, false, true],
+				'defrost reduction also bypasses intermittent'    => [true, 'intermittent', 30, -420, 30, 30, 0, -4, false, true],
 				'hot water keeps the fixed on target'             => [true, 'on', 20, -480, 30, 30, 0, -5, false],
 				'idle keeps the fixed on target'                  => [true, 'on', 10, -300, 30, 30, 0, -2, false],
 				'off keeps the fixed target during space heating' => [true, 'off', 30, -180, 30, 30, 0, -4, false],
@@ -164,6 +170,7 @@
 	class ModeOverrideController extends NibeController
 	{
 		public static int $calculations = 0;
+		public static bool $reducingDefrosts = false;
 		public static array $targetModes = [];
 
 		public static function calculateHeatingMode(int $priority, float $outdoorTemp, float $avgOutdoorTemp) : string
@@ -171,6 +178,11 @@
 			self::$calculations++;
 
 			return 'extraBoost';
+		}
+
+		public static function isReducingDefrosts() : bool
+		{
+			return self::$reducingDefrosts;
 		}
 
 		public static function calculateTargetDm(int $priority, string $htgMode, float $outdoorTemp) : int

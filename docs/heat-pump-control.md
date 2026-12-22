@@ -286,6 +286,8 @@ This is an estimate recalculated every five minutes, not a promise that the targ
 
 **Settings → Heating → Use DM ranges during space heating** defaults to off. With it enabled at NIBE priority `30`, `intermittent` uses −480 to +30 DM, `on` uses −480 to −180 DM, and `boost` uses −480 to −360 DM. The controller estimates the flow target at zero offset and prefers zero when the projected DM stays inside the band until the next five-minute check. When the projection would cross an edge, it steers towards that edge. Once DM is outside an edge, recovery uses the configured degree-minute steering horizon. Offset and minimum-flow limits still apply, so these ranges guide the calculation and cannot guarantee an exact floor. `off`, `extraBoost` and other priorities, including hot water, continue using the configured fixed targets.
 
+While defrost reduction is active, the offset calculation uses the fixed target for the selected mode. For `on` or `intermittent` this is normally −180 DM. This lets the controller lower the flow temperature target so DM can recover and the compressor can slow down. The Activity Log records when defrost reduction suspends the range.
+
 ### Heating limits and minimum flow temperature
 
 Normal heating offset limits default to -10 and +10. Each candidate offset is clamped to the applicable range.

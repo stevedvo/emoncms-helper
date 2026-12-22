@@ -476,6 +476,19 @@
 				$offsetFactor = ControlSettings::get('nibe.offsetFactor');
 				$useDmRange = (int)$priority === 30 && in_array($htgMode, ['intermittent', 'on', 'boost'], true) && ControlSettings::get('nibe.useSpaceHeatingDmRanges');
 
+				if ($useDmRange && static::isReducingDefrosts())
+				{
+					$useDmRange = false;
+
+					ActivityLog::create(
+					[
+						'controller' => __CLASS__,
+						'method'     => __FUNCTION__,
+						'level'      => 'info',
+						'message'    => 'Using a fixed DM target while reducing defrosts.',
+					]);
+				}
+
 				if ($useDmRange)
 				{
 					$offsetChange = static::calculateDmRangeOffsetChange($htgMode, $degreeMinutes, $externalFlowTemp, $calculatedFlowTemp, $heatingOffsetCurrent, $minFlowLineTempCurrent, $minutesToDm, $offsetFactor);
