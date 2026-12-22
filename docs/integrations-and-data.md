@@ -27,10 +27,16 @@ Keep Work Mode open in **Force Time Use** mode. For manual edits, save each wind
 
 1. Apply database migrations and keep the [Laravel scheduler](configuration-and-operation.md#scheduled-commands) running. Failure alerts use the application's existing mail transport and `APP_ADMIN_EMAIL`.
 2. Set Window 2 to **22:00–00:00** once. On **Battery**, select **Connect Chrome for automation**.
-3. Open **Settings → SolaX charging schedule**. Enable automatic switching and save. The 10:00 run defaults to **13:00–16:00**, and the 17:00 run defaults to **04:00–07:00**. Both switches use UK local time. Edit the four charge times here.
+3. Open **Settings → SolaX charging schedule**. Enable automatic switching and save. At **08:00** UK time, the app plans the afternoon charge from the latest battery temperature. At **17:00** it sets the editable morning window, which defaults to **04:00–07:00**.
 4. Keep the computer awake, Chrome running and the signed-in Work Mode popup open. You can close the Battery page.
 
 Chrome checks for work about once a minute. The app offers five attempts at five-minute intervals and emails the administrator if the requested times cannot be verified. Only Window 1's start and end times are written. A retry reads the live settings first and saves only the times that still differ.
+
+The afternoon plan starts no later than **13:00** and finishes at **16:00**. The initial estimate assumes 3 kWh of effective capacity, a charge from 10% to 97%, and a 30-minute allowance. The temperature is rounded down to select a power estimate, then the proposed start is rounded down to a quarter hour. The default earliest automatic start is **08:30**, allowing the five write attempts to finish. The app waits for the configured morning charge to finish if needed. A temperature below 10°C requires manual intervention. Missing or stale temperature data uses **13:00–16:00** and triggers a review email.
+
+The app samples the existing SolaX battery feed from shortly before the planned start through the **16:00** cutoff. The session record keeps the measured SOC at planning and at charge start, the first observed charging and target-SOC times, and the latest usable reading at or before 16:00. The plan assumes 10% SOC at charge start even when the morning reading is higher. For learning, measured starting SOC below 10% is treated as 10%. A verified session can inform the recommendation when its effective starting SOC is within the configured range, telemetry covers the charge, and the observed start and temperature are comparable to the plan. Verified manual edits through the Battery page are recorded as overrides. Edits made directly in SolaX Cloud may be visible only as anomalies in the telemetry.
+
+A shortfall can increase the recommendation after a single valid observation. Reductions require repeated comparable sessions that finished early enough to preserve a 15-minute margin. Recent shortfalls block previously inadequate durations. The capacity, empirical power table, observation window and learning thresholds are in [config/solax-afternoon.php](../config/solax-afternoon.php). Review scheduling and learning decisions in **Activity Logs** under `SolaXAfternoonCharging`.
 
 ### Local Modbus charging windows on the X1-Hybrid G3
 

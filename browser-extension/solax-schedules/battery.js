@@ -34,6 +34,35 @@
 		verified.set(number, window);
 	};
 
+	const markManualChange = async () =>
+	{
+		if (!pairForm?.dataset.manualChangeUrl)
+		{
+			return;
+		}
+
+		try
+		{
+			const response = await fetch(pairForm.dataset.manualChangeUrl,
+			{
+				method: 'POST',
+				body: new FormData(pairForm),
+				mode: 'same-origin',
+				redirect: 'error',
+				signal: AbortSignal.timeout(5000)
+			});
+
+			if (!response.ok)
+			{
+				throw new Error('The app did not record the manual Window 1 change.');
+			}
+		}
+		catch (error)
+		{
+			console.warn(describeError(error));
+		}
+	};
+
 	const request = async (message, pending, onSuccess) =>
 	{
 		busy = true;
@@ -123,6 +152,11 @@
 			{
 				showWindow(number, windows[number]);
 				setStatus('Window '+number+' saved and verified in SolaX Cloud.');
+
+				if (number === 1)
+				{
+					markManualChange();
+				}
 			});
 		});
 	}

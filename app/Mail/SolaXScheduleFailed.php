@@ -9,6 +9,6 @@
 
 		public function build() : self
 		{
-			return $this->subject('SolaX Window 1 schedule update failed')->view('emails.solax_schedule_failed');
+			return $this->subject('SolaX Window 1 schedule update failed (start '.$this->startTime.')')->view('emails.solax_schedule_failed');
 		}
 	}

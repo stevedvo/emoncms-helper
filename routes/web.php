@@ -33,6 +33,7 @@
 		Route::get('/dashboard/feeds', [DashboardController::class, 'feeds'])->name('dashboard.feeds');
 		Route::get('/battery', [BatteryController::class, 'show'])->name('battery');
 		Route::post('/battery/schedule/pair', [SolaXScheduleAutomationController::class, 'pair'])->name('battery.schedule.pair');
+		Route::post('/battery/schedule/manual-change', [SolaXScheduleAutomationController::class, 'manualChange'])->name('battery.schedule.manual-change');
 		Route::put('/battery/charging-windows/{window}', [BatteryController::class, 'updateWindow'])->where('window', '[12]')->name('battery.charging-windows.update');
 		Route::get('/settings', [SettingsController::class, 'index'])->name('settings');
 		Route::get('/settings/holidays', [HolidayScheduleController::class, 'index'])->name('settings.holidays');

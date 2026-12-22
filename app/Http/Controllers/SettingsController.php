@@ -26,6 +26,7 @@
 				'tariff'              => $tariff,
 				'tariffRevision'      => TariffPeriods::revision($tariff),
 				'solaxSchedule'       => $automation->settings(),
+				'solaxPlanAt'         => config('solax-afternoon.plan_at'),
 				'hotWaterLatestStart' => TariffPeriods::hotWaterLatestDaytimeStart(CarbonImmutable::now())->format('H:i'),
 			]);
 		}
@@ -48,11 +49,9 @@
 		{
 			$settings = $request->validate(
 			[
-				'solax.enabled'        => ['required', 'boolean'],
-				'solax.afternoonStart' => ['required', 'date_format:H:i'],
-				'solax.afternoonEnd'   => ['required', 'date_format:H:i'],
-				'solax.earlyStart'     => ['required', 'date_format:H:i'],
-				'solax.earlyEnd'       => ['required', 'date_format:H:i'],
+				'solax.enabled'    => ['required', 'boolean'],
+				'solax.earlyStart' => ['required', 'date_format:H:i'],
+				'solax.earlyEnd'   => ['required', 'date_format:H:i'],
 			]);
 
 			$settings = $settings['solax'];
