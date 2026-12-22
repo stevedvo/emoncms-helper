@@ -3,6 +3,7 @@
 
 	use App\APIs\SolaXModbus;
 	use App\Models\User;
+	use App\Services\SolaXAfternoonCharging;
 	use Mockery\MockInterface;
 	use PHPUnit\Framework\Attributes\DataProvider;
 	use RuntimeException;
@@ -47,6 +48,8 @@
 		#[DataProvider('windows')]
 		public function test_save_writes_only_the_selected_window_and_verifies_it(int $window, int $start, int $end, int $capacity) : void
 		{
+			$afternoon = $this->mock(SolaXAfternoonCharging::class);
+			$afternoon->shouldReceive('markManualOverride')->times($window === 1 ? 1 : 0);
 			$modbus = $this->inverter();
 			$this->expectRead($modbus);
 			$modbus->shouldReceive('writeRegister')->once()->with($start, 0x1E16)->ordered();

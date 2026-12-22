@@ -1,0 +1,35 @@
+<?php
+	return
+	[
+		'plan_at'                   => '08:00',
+		'capacity_kwh'              => 3.0,
+		'starting_soc'              => 10,
+		'target_soc'                => 97,
+		'allowance_minutes'         => 30,
+		'safety_margin_minutes'     => 15,
+		'learning_step_minutes'     => 15,
+		'minimum_early_sessions'    => 3,
+		'learning_min_soc'          => 9,
+		'learning_max_soc'          => 15,
+		'learning_recent_days'      => 45,
+		'learning_temperature_gap'  => 2,
+		'near_full_time_factor'     => 1.5,
+		'fresh_temperature_minutes' => 15,
+		'telemetry_gap_minutes'     => 12,
+		'charging_detection_watts'  => 100,
+		'interruption_minutes'      => 15,
+		'power_watts'               =>
+		[
+			10 => 500,
+			12 => 500,
+			13 => 600,
+			14 => 700,
+			15 => 900,
+			16 => 900,
+			17 => 1000,
+			18 => 1200,
+			19 => 1600,
+			20 => 1800,
+			21 => 2000,
+		],
+	];

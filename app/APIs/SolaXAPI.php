@@ -1,6 +1,8 @@
 <?php
 	namespace App\APIs;
 
+	use Carbon\CarbonImmutable;
+	use Carbon\Exceptions\InvalidFormatException;
 	use GuzzleHttp\Exception\RequestException as GuzzleRequestException;
 	use Illuminate\Contracts\Cache\LockTimeoutException;
 	use Illuminate\Http\Client\ConnectionException;
@@ -26,7 +28,7 @@
 			$batterySerial = $this->setting('batterySerial');
 			$key = $this->tokenKey().':readings:'.hash('sha256', $inverterSerial.':'.$batterySerial);
 
-			return Cache::remember($key, self::SNAPSHOT_SECONDS, function() use ($inverterSerial, $batterySerial)
+			return Cache::remember($key, self::SNAPSHOT_SECONDS, function() use ($inverterSerial)
 			{
 				try
 				{
@@ -38,10 +40,35 @@
 				}
 
 				return [
-					'battery'  => $this->readDevice(2, $batterySerial ?: $inverterSerial),
+					'battery'  => $this->latestBattery(),
 					'inverter' => $this->readDevice(1, $inverterSerial),
 				];
 			});
+		}
+
+		public function latestBattery() : array
+		{
+			$serial = $this->setting('batterySerial') ?: $this->setting('inverterSerial');
+			$key = $this->tokenKey().':battery:'.hash('sha256', $serial);
+			return Cache::remember($key, self::SNAPSHOT_SECONDS, fn () => $this->readDevice(2, $serial));
+		}
+
+		public static function reportedAt(mixed $value) : ?CarbonImmutable
+		{
+			if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/D', $value))
+			{
+				return null;
+			}
+
+			try
+			{
+				$date = CarbonImmutable::parse($value);
+				return $date->format('Y-m-d\TH:i:s') === substr($value, 0, 19) ? $date->setTimezone('Europe/London') : null;
+			}
+			catch (InvalidFormatException)
+			{
+				return null;
+			}
 		}
 
 		private function readDevice(int $deviceType, string $serial) : array

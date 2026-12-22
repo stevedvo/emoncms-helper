@@ -4,6 +4,7 @@
 	use App\Mail\SolaXScheduleFailed;
 	use App\Models\ActivityLog;
 	use App\Models\Setting;
+	use App\Models\SolaXChargeSession;
 	use App\Models\SolaXScheduleRun;
 	use Carbon\CarbonImmutable;
 	use Illuminate\Support\Facades\DB;
@@ -20,17 +21,17 @@
 		private const DEFAULTS =
 		[
 			'enabled'         => false,
-			'afternoonStart'  => '13:00',
-			'afternoonEnd'    => '16:00',
 			'earlyStart'      => '04:00',
 			'earlyEnd'        => '07:00',
 		];
+
+		public function __construct(private SolaXAfternoonCharging $afternoon) { }
 
 		public function settings() : array
 		{
 			$saved = json_decode(Setting::where('key', self::KEY)->value('value') ?? '{}', true);
 
-			return array_replace(self::DEFAULTS, (array)$saved);
+			return array_replace(self::DEFAULTS, array_intersect_key((array)$saved, self::DEFAULTS));
 		}
 
 		public function saveSettings(array $settings) : void
@@ -126,6 +127,7 @@
 				{
 					$run->status = 'succeeded';
 					$run->last_error = null;
+					SolaXChargeSession::where('run_id', $run->id)->update(['schedule_applied' => true]);
 					$this->logRun($run, 'recordResult', 'info', 'Attempt '.$attempt.' of '.self::ATTEMPTS.' verified both charge times in SolaX Cloud.');
 				}
 				else
@@ -151,6 +153,13 @@
 		public function tick() : void
 		{
 			$now = CarbonImmutable::now(self::TIMEZONE);
+			$settings = $this->settings();
+
+			if ($settings['enabled'])
+			{
+				rescue(fn () => $this->afternoon->prepare($now, $settings['earlyEnd'], self::RUN_SECONDS));
+			}
+
 			// Register the run independently of Chrome so missed opportunities can trigger the alert.
 			$this->dueRun($now);
 
@@ -169,6 +178,7 @@
 						if ($run->notified_at === null)
 						{
 							$reason = $run->last_error ?? 'Chrome did not return a usable result. Check that Chrome and the signed-in SolaX Work Mode window are open.';
+
 							try
 							{
 								Mail::to(config('app.admin_email'))->send(new SolaXScheduleFailed($this->scheduledLabel($run), $run->start_time, $run->end_time, $reason));
@@ -177,6 +187,7 @@
 							{
 								report($e);
 								$this->logRun($run, 'tick', 'warning', 'Could not send the failure email. The scheduler will retry.');
+
 								return;
 							}
 
@@ -191,6 +202,9 @@
 					report($e);
 				}
 			}
+
+			$this->afternoon->sendReviews($now);
+			$this->afternoon->observe($now);
 		}
 
 		private function expireRuns(CarbonImmutable $now) : void
@@ -225,9 +239,14 @@
 
 		private function dueRun(CarbonImmutable $now) : ?SolaXScheduleRun
 		{
-			$hour = $now->hour;
+			if ($now >= $now->setTimeFromTimeString(config('solax-afternoon.plan_at')) && $now < $now->setTimeFromTimeString(SolaXChargingDuration::LATEST_START))
+			{
+				$runId = SolaXChargeSession::where('charge_date', $now->toDateString())->value('run_id');
 
-			if (!in_array($hour, [10, 17], true) || $now->minute * 60 >= self::RUN_SECONDS)
+				return $runId === null ? null : SolaXScheduleRun::whereKey($runId)->whereBetween('scheduled_at', [$now->timestamp - self::RUN_SECONDS + 1, $now->timestamp])->first();
+			}
+
+			if ($now->hour !== 17 || $now->minute * 60 >= self::RUN_SECONDS)
 			{
 				return null;
 			}
@@ -239,12 +258,10 @@
 				return null;
 			}
 
-			$period = $hour === 10 ? 'afternoon' : 'early';
-
 			return SolaXScheduleRun::firstOrCreate(['scheduled_at' => $now->startOfHour()->timestamp],
 			[
-				'start_time' => $settings[$period.'Start'],
-				'end_time'   => $settings[$period.'End'],
+				'start_time' => $settings['earlyStart'],
+				'end_time'   => $settings['earlyEnd'],
 			]);
 		}
 

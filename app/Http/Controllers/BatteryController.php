@@ -2,9 +2,9 @@
 	namespace App\Http\Controllers;
 
 	use App\APIs\SolaXAPI;
+	use App\Services\SolaXAfternoonCharging;
 	use App\Services\SolaXChargeSchedule;
 	use Carbon\CarbonImmutable;
-	use Carbon\Exceptions\InvalidFormatException;
 	use Illuminate\Http\RedirectResponse;
 	use Illuminate\Http\Request;
 	use Illuminate\Http\Response;
@@ -65,7 +65,7 @@
 			])->header('Cache-Control', 'no-store');
 		}
 
-		public function updateWindow(Request $request, SolaXChargeSchedule $schedule, int $window) : RedirectResponse
+		public function updateWindow(Request $request, SolaXChargeSchedule $schedule, SolaXAfternoonCharging $afternoon, int $window) : RedirectResponse
 		{
 			$bag = 'chargingWindow'.$window;
 			$values = $request->validateWithBag($bag,
@@ -94,6 +94,11 @@
 			catch (RuntimeException $e)
 			{
 				return $redirect->withErrors(['save' => $e->getMessage()], $bag);
+			}
+
+			if ($window === 1 && $changed)
+			{
+				rescue(fn () => $afternoon->markManualOverride(CarbonImmutable::now('Europe/London')));
 			}
 
 			return $redirect->with('status', $changed ? 'Charging window '.$window.' saved and verified on the inverter.' : 'Charging window '.$window.' already has these settings.');
@@ -125,28 +130,11 @@
 				$devices[] =
 				[
 					'serial'     => is_string($row['deviceSn'] ?? null) ? $row['deviceSn'] : null,
-					'reportedAt' => $this->reportedAt($row['dataTime'] ?? null),
+					'reportedAt' => SolaXAPI::reportedAt($row['dataTime'] ?? null),
 					'readings'   => $readings,
 				];
 			}
 
 			return ['title' => $title, 'devices' => $devices, 'error' => $snapshot['error'] ?? null];
-		}
-
-		private function reportedAt(mixed $value) : ?CarbonImmutable
-		{
-			if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/D', $value))
-			{
-				return null;
-			}
-
-			try
-			{
-				return CarbonImmutable::parse($value)->setTimezone('Europe/London');
-			}
-			catch (InvalidFormatException)
-			{
-				return null;
-			}
 		}
 	}
