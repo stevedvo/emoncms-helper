@@ -16,18 +16,19 @@
 			</div>
 		</div>
 		<div class="tariff-time-grid tariff-subsection">
-			@foreach(['afternoon' => 'Daily at 10:00', 'early' => 'Daily at 17:00'] as $period => $heading)
-				<div class="tariff-time-window">
-					<h3>{{ $heading }}</h3>
-					@foreach(['Start' => 'Start charge time', 'End' => 'End charge time'] as $boundary => $label)
-						@php($field = $period.$boundary)
-						<div>
-							<label for="solax-{{ $field }}">{{ $label }}</label>
-							<input type="time" id="solax-{{ $field }}" name="solax[{{ $field }}]" value="{{ old('solax.'.$field, $solaxSchedule[$field]) }}" required>
-						</div>
-					@endforeach
-				</div>
-			@endforeach
+			<div>
+				<h3>Afternoon charge</h3>
+				<p class="field-help">At {{ $solaxPlanAt }}, the app uses the battery temperature and recent charging sessions to choose a start time. It waits for the morning window to end if needed. The afternoon window starts by 13:00 and ends at 16:00 UK time.</p>
+			</div>
+			<div class="tariff-time-window">
+				<h3>Morning charge · set at 17:00</h3>
+				@foreach(['earlyStart' => 'Start charge time', 'earlyEnd' => 'End charge time'] as $field => $label)
+					<div>
+						<label for="solax-{{ $field }}">{{ $label }}</label>
+						<input type="time" id="solax-{{ $field }}" name="solax[{{ $field }}]" value="{{ old('solax.'.$field, $solaxSchedule[$field]) }}" required>
+					</div>
+				@endforeach
+			</div>
 		</div>
 		<div class="save-bar">
 			<p>Four retries are scheduled five minutes apart. If the update still fails, the app emails the administrator.</p>

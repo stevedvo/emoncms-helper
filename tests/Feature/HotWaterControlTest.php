@@ -4,6 +4,7 @@
 	use App\APIs\NibeAPI;
 	use App\Http\Controllers\NibeController;
 	use App\Models\ActivityLog;
+	use App\Models\HolidaySchedule;
 	use App\Models\Setting;
 	use App\Services\HotWaterControl;
 	use App\Services\TariffPeriods;
@@ -68,6 +69,60 @@
 			$this->poll(30, 44);
 			$this->assertSame([[47041 => 1], [47041 => 0]], $this->patches);
 			$this->assertNull($this->state()['request']);
+		}
+
+		public function test_overlapping_zone_holidays_cancel_unstarted_recharges_and_resume_at_the_end() : void
+		{
+			$now = CarbonImmutable::now('UTC');
+			HolidaySchedule::create(
+			[
+				'starts_at'     => $now,
+				'ends_at'       => $now->addHour(),
+				'rad_reduction' => 3,
+			]);
+			HolidaySchedule::create(
+			[
+				'starts_at'     => $now->addMinutes(5),
+				'ends_at'       => $now->addMinutes(20),
+				'ufh_reduction' => 0,
+			]);
+
+			$this->poll(10, 19);
+			$this->assertNotNull($this->state()['request']);
+			$this->at('2026-10-24 10:05');
+			$this->poll(10, 19);
+			$this->assertNull($this->state()['request']);
+			$this->assertStringContainsString('both zones are on holiday', $this->state()['reason']);
+			$this->at('2026-10-24 10:10');
+			$this->poll(10, 19);
+			$this->assertSame([[47041 => 1], [47041 => 0]], $this->patches);
+
+			$this->at('2026-10-24 10:20');
+			$this->poll(10, 19);
+			$this->assertSame([[47041 => 1], [47041 => 0], [47041 => 1]], $this->patches);
+		}
+
+		public function test_holiday_allows_an_in_progress_recharge_to_finish() : void
+		{
+			$now = CarbonImmutable::now('UTC');
+			HolidaySchedule::create(
+			[
+				'starts_at'     => $now->addMinutes(5),
+				'ends_at'       => $now->addDay(),
+				'rad_reduction' => 3,
+				'ufh_reduction' => 2,
+			]);
+
+			$this->poll(10, 32);
+			$this->at('2026-10-24 10:05');
+			$this->poll(20, 32);
+			$this->assertSame([[47041 => 1]], $this->patches);
+			$this->assertNotNull($this->state()['request']['startedAt']);
+
+			$this->at('2026-10-24 11:00');
+			$this->poll(10, 41);
+			$this->assertSame([[47041 => 1], [47041 => 0]], $this->patches);
+			$this->assertSame('2026-10-24', $this->state()['completed']['afternoon']);
 		}
 
 		#[DataProvider('startWindows')]

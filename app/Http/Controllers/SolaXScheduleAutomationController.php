@@ -1,7 +1,9 @@
 <?php
 	namespace App\Http\Controllers;
 
+	use App\Services\SolaXAfternoonCharging;
 	use App\Services\SolaXScheduleAutomation;
+	use Carbon\CarbonImmutable;
 	use Illuminate\Http\JsonResponse;
 	use Illuminate\Http\Request;
 	use Illuminate\Http\Response;
@@ -39,6 +41,12 @@
 
 			$automation->recordResult($result['id'], $result['attempt'], $result);
 
+			return response()->noContent();
+		}
+
+		public function manualChange(SolaXAfternoonCharging $afternoon) : Response
+		{
+			$afternoon->markManualOverride(CarbonImmutable::now('Europe/London'));
 			return response()->noContent();
 		}
 

@@ -974,6 +974,113 @@ tbody tr:last-child td
 	margin-top: 30px;
 }
 
+.holiday-settings + .holiday-settings
+{
+	margin-top: 24px;
+}
+
+.holiday-form
+{
+	padding: 22px 25px 24px;
+}
+
+.holiday-fields
+{
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+	gap: 18px 20px;
+	max-width: 640px;
+}
+
+.holiday-fields>div
+{
+	min-width: 0;
+}
+
+.holiday-fields label
+{
+	display: block;
+	font-size: 12px;
+	font-weight: 600;
+	margin-bottom: 7px;
+}
+
+.holiday-fields input, .holiday-fields select
+{
+	display: block;
+	width: 100%;
+	min-height: 44px;
+	min-width: 0;
+	padding: 10px 12px;
+	border: 1px solid #bbc7b8;
+	border-radius: 8px;
+	background: #fcfdf9;
+	color: var(--ink);
+	font: inherit;
+}
+
+.holiday-fields input:focus-visible, .holiday-fields select:focus-visible
+{
+	outline: 2px solid #7d9f5b;
+	outline-offset: 2px;
+}
+
+.holiday-fields [aria-invalid=true]
+{
+	border-color: var(--danger);
+}
+
+.holiday-actions
+{
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.holiday-help
+{
+	max-width: 640px;
+	margin: 16px 0 18px;
+	color: var(--muted);
+	font-size: 12px;
+}
+
+.holiday-help p
+{
+	margin: 0;
+}
+
+.holiday-help p + p
+{
+	margin-top: 6px;
+}
+
+.holiday-row
+{
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 12px 20px;
+	padding: 14px 25px;
+	border-bottom: 1px solid var(--line);
+	font-size: 12px;
+}
+
+.holiday-row:last-child
+{
+	border-bottom: 0;
+}
+
+.holiday-zones>span
+{
+	display: block;
+}
+
+.holiday-row .holiday-actions
+{
+	margin-left: auto;
+}
+
 .tariff-subsection
 {
 	padding: 20px 25px;
@@ -2101,6 +2208,11 @@ tbody tr:last-child td
 	.panel-note
 	{
 		padding: 0 18px;
+	}
+
+	.holiday-form
+	{
+		padding: 18px;
 	}
 
 	#solax-schedule .tariff-time-grid, .solax-schedule-toggle

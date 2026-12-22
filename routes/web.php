@@ -5,6 +5,7 @@
 	use App\Http\Controllers\SessionController;
 	use App\Http\Controllers\LogBrowserController;
 	use App\Http\Controllers\HiveDataController;
+	use App\Http\Controllers\HolidayScheduleController;
 	use App\Http\Controllers\BatteryController;
 	use App\Http\Controllers\SolaXScheduleAutomationController;
 
@@ -32,8 +33,14 @@
 		Route::get('/dashboard/feeds', [DashboardController::class, 'feeds'])->name('dashboard.feeds');
 		Route::get('/battery', [BatteryController::class, 'show'])->name('battery');
 		Route::post('/battery/schedule/pair', [SolaXScheduleAutomationController::class, 'pair'])->name('battery.schedule.pair');
+		Route::post('/battery/schedule/manual-change', [SolaXScheduleAutomationController::class, 'manualChange'])->name('battery.schedule.manual-change');
 		Route::put('/battery/charging-windows/{window}', [BatteryController::class, 'updateWindow'])->where('window', '[12]')->name('battery.charging-windows.update');
 		Route::get('/settings', [SettingsController::class, 'index'])->name('settings');
+		Route::get('/settings/holidays', [HolidayScheduleController::class, 'index'])->name('settings.holidays');
+		Route::post('/settings/holidays', [HolidayScheduleController::class, 'store'])->name('settings.holidays.store');
+		Route::get('/settings/holidays/{holiday}/edit', [HolidayScheduleController::class, 'index'])->whereNumber('holiday')->name('settings.holidays.edit');
+		Route::put('/settings/holidays/{holiday}', [HolidayScheduleController::class, 'update'])->whereNumber('holiday')->name('settings.holidays.update');
+		Route::delete('/settings/holidays/{holiday}', [HolidayScheduleController::class, 'destroy'])->whereNumber('holiday')->name('settings.holidays.destroy');
 		Route::get('/settings/hive', [HiveDataController::class, 'show'])->name('settings.hive');
 		Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
 		Route::put('/settings/tariff', [SettingsController::class, 'updateTariff'])->name('settings.tariff.update');
